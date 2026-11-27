@@ -6,6 +6,7 @@
 #include "GameState/States/GameplayState.h"
 #include "GameState/States/GamePauseState.h"
 #include "Engine/Editor/ImGuiLayer.h"
+#include "Engine/Resources/ResourceManager.h"
 #include "Renderer/DirectX12/DX12Renderer.h" 
 
 namespace UwU_Engine 
@@ -13,15 +14,20 @@ namespace UwU_Engine
 	Application::Application() = default;
 
 	Application::~Application()
-	{	}
+	{
+		ResourceManager::Instance().StopAsyncLoads(m_jobSystem);
+	}
 
 	void Application::Run()
 	{
 		UWU_ENGINE_INFO("Application is running...");
 		m_jobSystem.Initialize();
+		auto& resources = ResourceManager::Instance();
+		resources.StartAsyncLoads(m_jobSystem);
 		UWU_ENGINE_INFO("[Jobs] Started {} worker threads", m_jobSystem.WorkerCount());
 		if (!OnInit())
 		{
+			resources.StopAsyncLoads(m_jobSystem);
 			m_jobSystem.Shutdown();
 			UWU_ENGINE_ERROR("OnInit() failed - aborting");
 			return;
@@ -29,6 +35,7 @@ namespace UwU_Engine
 
 		if (m_contexts.empty())
 		{
+			resources.StopAsyncLoads(m_jobSystem);
 			m_jobSystem.Shutdown();
 			UWU_ENGINE_ERROR("No WindowContexts registered - aborting");
 			return;
@@ -47,6 +54,11 @@ namespace UwU_Engine
 					ctx.input.BeginFrame();
 				m_windowManager.PollAll();
 			}
+
+			if (!m_isRunning)
+				break;
+
+			resources.PumpAsyncLoads();
 
 			// Variable timestep
 			m_timer.Tick();
@@ -100,6 +112,7 @@ namespace UwU_Engine
 			UWU_PROFILE_FRAME();
 		}
 
+		resources.StopAsyncLoads(m_jobSystem);
 		m_jobSystem.Shutdown();
 		UWU_ENGINE_INFO("[Jobs] Stopped");
 		ShutdownImGuiLayer();
@@ -140,13 +153,18 @@ namespace UwU_Engine
 		if (!ctx.renderer || !ctx.renderer->IsReady()) return;
 
 		ctx.renderer->BeginFrame();
+		if (!ctx.renderer->IsReady())
+			return;
 
 		DX12Renderer* imguiRenderer = nullptr;
 		if (idx == 0 && m_imguiLayer && m_imguiLayer->IsReady())
 		{
 			imguiRenderer = dynamic_cast<DX12Renderer*>(ctx.renderer.get());
 			if (imguiRenderer)
+			{
+				UWU_PROFILE_ZONE("ImGui begin frame");
 				m_imguiLayer->BeginFrame();
+			}
 		}
 
 		// State system renders only on the primary context

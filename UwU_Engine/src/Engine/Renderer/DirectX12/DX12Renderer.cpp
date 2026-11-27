@@ -98,9 +98,11 @@ namespace UwU_Engine
 
     void DX12Renderer::Shutdown()
     {
-        if (!m_ready) return;
-        FlushCommandQueue();
+        if (!m_commandQueue) return;
+        if (m_fence && m_fenceEvent)
+            FlushCommandQueue();
 
+        m_recordingFrame = false;
         if (m_fenceEvent) { CloseHandle(m_fenceEvent); m_fenceEvent = nullptr; }
 
         for (auto& rt : m_renderTargets) rt.Reset();
@@ -109,6 +111,8 @@ namespace UwU_Engine
         m_dsvHeap.Reset();
         m_swapChain.Reset();
         m_commandList.Reset();
+        m_geometryCache.Clear();
+        m_textureCache.Clear();
         m_commandAllocator.Reset();
         m_commandQueue.Reset();
         m_fence.Reset();
@@ -131,7 +135,11 @@ namespace UwU_Engine
 
         m_width = width;
         m_height = height;
-        FlushCommandQueue();
+        if (!FlushCommandQueue())
+        {
+            m_ready = false;
+            return;
+        }
 
         for (auto& rt : m_renderTargets) rt.Reset();
         m_depthStencilBuffer.Reset();
@@ -154,8 +162,13 @@ namespace UwU_Engine
     void DX12Renderer::BeginFrame()
     {
         UWU_PROFILE_ZONE("DX12 begin frame");
-        m_commandAllocator->Reset();
-        m_commandList->Reset(m_commandAllocator.Get(), nullptr);
+        if (FAILED(m_commandAllocator->Reset()) || FAILED(m_commandList->Reset(m_commandAllocator.Get(), nullptr)))
+        {
+            UWU_ENGINE_ERROR("[DX12] Could not begin recording frame");
+            m_ready = false;
+            return;
+        }
+        m_recordingFrame = true;
 
         auto barrier = CD3DX12_RESOURCE_BARRIER::Transition(
             CurrentBackBuffer(),
@@ -182,12 +195,21 @@ namespace UwU_Engine
     void DX12Renderer::EndFrame()
     {
         UWU_PROFILE_ZONE("DX12 end frame");
+        if (!m_recordingFrame)
+            return;
+
+        m_recordingFrame = false;
         auto barrier = CD3DX12_RESOURCE_BARRIER::Transition(
             CurrentBackBuffer(),
             D3D12_RESOURCE_STATE_RENDER_TARGET,
             D3D12_RESOURCE_STATE_PRESENT);
         m_commandList->ResourceBarrier(1, &barrier);
-        m_commandList->Close();
+        if (FAILED(m_commandList->Close()))
+        {
+            UWU_ENGINE_ERROR("[DX12] Could not close recorded frame");
+            m_ready = false;
+            return;
+        }
 
         ID3D12CommandList* lists[] = { m_commandList.Get() };
         {
@@ -200,8 +222,31 @@ namespace UwU_Engine
             m_swapChain->Present(m_vsync ? 1 : 0, 0);
         }
 
-        WaitForPreviousFrame();
+        if (!FlushCommandQueue())
+        {
+            m_ready = false;
+            return;
+        }
+
+        m_geometryCache.CollectAfterCompletedFrame();
+        m_textureCache.CollectAfterCompletedFrame();
         m_backBufferIndex = m_swapChain->GetCurrentBackBufferIndex();
+    }
+
+    std::shared_ptr<const DX12MeshGeometry> DX12Renderer::AcquireGeometry(const MeshData& mesh)
+    {
+        return m_geometryCache.Acquire(m_device.Get(), mesh);
+    }
+
+    std::shared_ptr<const DX12Texture> DX12Renderer::AcquireTexture(const MaterialDesc& material)
+    {
+        if (!m_recordingFrame)
+        {
+            UWU_ENGINE_ERROR("[DX12] Texture acquisition requires an open frame");
+            return nullptr;
+        }
+
+        return m_textureCache.Acquire(*m_device.Get(), *m_commandList.Get(), material);
     }
 
     std::unique_ptr<IDrawable> DX12Renderer::CreateDrawable(const DrawableDesc& desc)
@@ -417,21 +462,35 @@ namespace UwU_Engine
 
     // Private sync
 
-    void DX12Renderer::FlushCommandQueue()
+    bool DX12Renderer::FlushCommandQueue()
     {
         UWU_PROFILE_ZONE("DX12 fence wait");
         ++m_fenceValue;
-        m_commandQueue->Signal(m_fence.Get(), m_fenceValue);
-        if (m_fence->GetCompletedValue() < m_fenceValue)
+        const HRESULT signal = m_commandQueue->Signal(m_fence.Get(), m_fenceValue);
+        if (FAILED(signal))
         {
-            m_fence->SetEventOnCompletion(m_fenceValue, m_fenceEvent);
-            WaitForSingleObject(m_fenceEvent, INFINITE);
+            UWU_ENGINE_ERROR("[DX12] Could not signal frame fence, hr={:#x}", static_cast<unsigned>(signal));
+            return false;
         }
-    }
 
-    void DX12Renderer::WaitForPreviousFrame()
-    {
-        FlushCommandQueue();
+        uint64_t completed = m_fence->GetCompletedValue();
+        if (completed < m_fenceValue)
+        {
+            if (FAILED(m_fence->SetEventOnCompletion(m_fenceValue, m_fenceEvent))
+                || WaitForSingleObject(m_fenceEvent, INFINITE) != WAIT_OBJECT_0)
+            {
+                UWU_ENGINE_ERROR("[DX12] Could not wait for the frame fence");
+                return false;
+            }
+            completed = m_fence->GetCompletedValue();
+        }
+
+        if (completed == UINT64_MAX)
+        {
+            UWU_ENGINE_ERROR("[DX12] Device lost while waiting for the frame fence");
+            return false;
+        }
+        return completed >= m_fenceValue;
     }
 
     // Private descriptor handles

@@ -8,6 +8,10 @@
 #include "Engine/ECS/System.h"
 #include "Engine/ECS/TransformHierarchy.h"
 #include "Engine/Renderer/IRenderer.h"
+#include "Engine/Profiling.h"
+
+#include <chrono>
+#include <deque>
 
 namespace UwU_Engine
 {
@@ -16,57 +20,104 @@ namespace UwU_Engine
     public:
         void Update(World& /*world*/, float /*dt*/) override {}
 
-        void Render(World& world, IRenderer* renderer)
+        bool IsSpatialCullingEnabled() const { return m_spatialCullingEnabled; }
+        void SetSpatialCullingEnabled(bool enabled) { m_spatialCullingEnabled = enabled; }
+
+        bool Render(World& world, IRenderer* renderer)
         {
             if (!renderer || !renderer->IsReady())
-                return;
+                return false;
 
+            UWU_PROFILE_ZONE("Scene mesh render");
             const CameraViewData camera = FindActiveCamera(world, renderer);
-            m_spatialGrid.Clear();
-
-            world.ForEach<TransformComponent, MeshRendererComponent>(
-                [this, &world](EntityId entity, TransformComponent& transform, MeshRendererComponent& mesh)
-                {
-                    const ObjectTransform worldTransform = ToObjectTransform(world, entity, transform);
-                    m_spatialGrid.Insert(entity, ComputeBounds(mesh.mesh, worldTransform));
-                });
-
-            std::unordered_set<EntityId> visibleEntities;
-            const bool useSpatialCulling = camera.enabled
+            const bool useSpatialCulling = m_spatialCullingEnabled
+                && camera.enabled
                 && camera.camera.orthographic
                 && std::abs(camera.transform.rotationX) < 0.0001f
                 && std::abs(camera.transform.rotationY) < 0.0001f
                 && std::abs(camera.transform.rotationZ) < 0.0001f;
 
+            std::unordered_set<EntityId> visibleEntities;
             if (useSpatialCulling)
             {
-                const auto visible = m_spatialGrid.Query(camera.visibleBounds);
-                visibleEntities.insert(visible.begin(), visible.end());
+                {
+                    UWU_PROFILE_ZONE("Scene spatial grid");
+                    m_spatialGrid.Clear();
+
+                    world.ForEach<TransformComponent, MeshRendererComponent>(
+                        [this, &world](EntityId entity, TransformComponent& transform, MeshRendererComponent& mesh)
+                        {
+                            const ObjectTransform worldTransform = ToObjectTransform(world, entity, transform);
+                            m_spatialGrid.Insert(entity, ComputeBounds(mesh.mesh, worldTransform));
+                        });
+                }
+                {
+                    UWU_PROFILE_ZONE("Scene culling query");
+                    const auto visible = m_spatialGrid.Query(camera.visibleBounds);
+                    visibleEntities.insert(visible.begin(), visible.end());
+                }
+            }
+            else if (!m_spatialGrid.Empty())
+            {
+                m_spatialGrid.Clear();
             }
 
-            world.ForEach<TransformComponent, MeshRendererComponent>(
-                [this, &world, renderer, &camera, useSpatialCulling, &visibleEntities](EntityId entity, TransformComponent& transform, MeshRendererComponent& mesh)
-                {
-                    if (useSpatialCulling && visibleEntities.find(entity) == visibleEntities.end())
-                        return;
-
-                    if (!EnsureDrawable(world, entity, mesh, renderer))
-                        return;
-
-                    ObjectTransform objectTransform = ToObjectTransform(world, entity, transform);
-                    if (camera.enabled)
+            {
+                UWU_PROFILE_ZONE("Scene resource binding");
+                m_hasPendingResources = false;
+                world.ForEach<TransformComponent, MeshRendererComponent>(
+                    [this, useSpatialCulling, &visibleEntities](EntityId entity, TransformComponent&, MeshRendererComponent& mesh)
                     {
-                        objectTransform.useViewProjection = true;
-                        objectTransform.viewProjection = camera.viewProjection;
-                    }
+                        if (useSpatialCulling && !visibleEntities.contains(entity))
+                            return;
 
-                    mesh.drawable->SetTransform(objectTransform);
-                    mesh.drawable->Draw();
-                });
+                        const bool ready = m_resourceBinder.Update(entity, mesh);
+                        m_hasPendingResources |= RenderResourceBinder::HasPendingResources(mesh);
+                        if (ready && mesh.drawableDirty && !mesh.initFailedLogged
+                            && m_queuedDrawables.insert(entity).second)
+                            m_drawableQueue.push_back(entity);
+                    });
+            }
+
+            const bool creationAttempted = PumpDrawableQueue(world, *renderer);
+
+            int64_t drawCalls = 0;
+            {
+                UWU_PROFILE_ZONE("Scene draw commands");
+                world.ForEach<TransformComponent, MeshRendererComponent>(
+                    [this, &world, &camera, useSpatialCulling, &visibleEntities, &drawCalls](EntityId entity, TransformComponent& transform, MeshRendererComponent& mesh)
+                    {
+                        if ((useSpatialCulling && !visibleEntities.contains(entity))
+                            || !mesh.drawable || !mesh.drawable->IsReady())
+                            return;
+
+                        ObjectTransform objectTransform = ToObjectTransform(world, entity, transform);
+                        if (camera.enabled)
+                        {
+                            objectTransform.useViewProjection = true;
+                            objectTransform.viewProjection = camera.viewProjection;
+                        }
+
+                        mesh.drawable->SetTransform(objectTransform);
+                        mesh.drawable->Draw();
+                        ++drawCalls;
+                    });
+            }
+            UWU_PROFILE_PLOT("Scene mesh draw calls per frame", drawCalls);
+            return creationAttempted;
+        }
+
+        bool IsLoadingResources() const
+        {
+            return m_hasPendingResources || !m_drawableQueue.empty();
         }
 
         void Shutdown(World& world)
         {
+            m_drawableQueue.clear();
+            m_queuedDrawables.clear();
+            m_spatialGrid.Clear();
+            m_hasPendingResources = false;
             world.ForEach<MeshRendererComponent>(
                 [](EntityId /*entity*/, MeshRendererComponent& mesh)
                 {
@@ -75,56 +126,58 @@ namespace UwU_Engine
                         mesh.drawable->Shutdown();
                         mesh.drawable.reset();
                     }
+                    mesh.InvalidateDrawable();
                 });
         }
 
     private:
-        bool EnsureDrawable(World& world, EntityId entity, MeshRendererComponent& mesh, IRenderer* renderer)
+        bool PumpDrawableQueue(World& world, IRenderer& renderer)
         {
-            if (!m_resourceBinder.Update(entity, mesh))
-                return false;
-
-            if (mesh.mesh.primitive != PrimitiveType::Line
-                && mesh.mesh.primitive != PrimitiveType::Triangle
-                && mesh.mesh.primitive != PrimitiveType::Quad
-                && mesh.mesh.primitive != PrimitiveType::Cube
-                && mesh.mesh.primitive != PrimitiveType::Box
-                && mesh.mesh.primitive != PrimitiveType::Sphere
-                && mesh.mesh.primitive != PrimitiveType::Plane
-                && mesh.mesh.primitive != PrimitiveType::CustomMesh)
+            UWU_PROFILE_ZONE("GPU resource pump");
+            constexpr auto timeBudget = std::chrono::milliseconds(2);
+            const auto start = std::chrono::steady_clock::now();
+            int64_t started = 0;
+            while (!m_drawableQueue.empty() && started < 1
+                && std::chrono::steady_clock::now() - start < timeBudget)
             {
-                if (!mesh.unsupportedLogged)
-                {
-                    UWU_ENGINE_WARN("[RenderSystem] Entity {} uses unsupported primitive type", entity);
-                    mesh.unsupportedLogged = true;
-                }
-                return false;
+                const EntityId entity = m_drawableQueue.front();
+                m_drawableQueue.pop_front();
+                m_queuedDrawables.erase(entity);
+
+                auto* mesh = world.GetComponent<MeshRendererComponent>(entity);
+                if (!mesh || !world.HasComponent<TransformComponent>(entity)
+                    || !mesh->drawableDirty || mesh->initFailedLogged
+                    || !RenderResourceBinder::CanFinalize(*mesh))
+                    continue;
+
+                FinalizeDrawable(world, entity, *mesh, renderer);
+                ++started;
+            }
+            UWU_PROFILE_PLOT("GPU drawables queued", static_cast<int64_t>(m_drawableQueue.size()));
+            UWU_PROFILE_PLOT("Scene drawable attempts per frame", started);
+            return started != 0;
+        }
+
+        void FinalizeDrawable(World& world, EntityId entity, MeshRendererComponent& mesh, IRenderer& renderer)
+        {
+            UWU_PROFILE_ZONE("GPU resource finalize");
+            const DrawableDesc desc{ mesh.mesh, mesh.material };
+            auto drawable = renderer.CreateDrawable(desc);
+            const TagComponent* tag = world.GetComponent<TagComponent>(entity);
+            if (!drawable)
+            {
+                UWU_ENGINE_ERROR("[RenderSystem] Failed to create drawable for entity {} ({})",
+                    entity, tag ? tag->name : "untagged");
+                mesh.initFailedLogged = true;
+                return;
             }
 
             if (mesh.drawable)
-                return mesh.drawable->IsReady();
-
-            DrawableDesc desc;
-            desc.mesh = mesh.mesh;
-            desc.material = mesh.material;
-
-            mesh.drawable = renderer->CreateDrawable(desc);
-            if (!mesh.drawable)
-            {
-                if (!mesh.initFailedLogged)
-                {
-                    const TagComponent* tag = world.GetComponent<TagComponent>(entity);
-                    UWU_ENGINE_ERROR("[RenderSystem] Failed to create drawable for entity {} ({})",
-                        entity, tag ? tag->name : "untagged");
-                    mesh.initFailedLogged = true;
-                }
-                return false;
-            }
-
-            const TagComponent* tag = world.GetComponent<TagComponent>(entity);
+                mesh.drawable->Shutdown();
+            mesh.drawable = std::move(drawable);
+            mesh.drawableDirty = false;
             UWU_ENGINE_INFO("[RenderSystem] Drawable created for entity {} ({})",
                 entity, tag ? tag->name : "untagged");
-            return true;
         }
 
         ObjectTransform ToObjectTransform(World& world, EntityId entity, const TransformComponent& transform) const
@@ -212,5 +265,9 @@ namespace UwU_Engine
 
         RenderResourceBinder m_resourceBinder;
         SpatialGrid m_spatialGrid{ 1.0f };
+        std::deque<EntityId> m_drawableQueue;
+        std::unordered_set<EntityId> m_queuedDrawables;
+        bool m_hasPendingResources = false;
+        bool m_spatialCullingEnabled = true;
     };
 }

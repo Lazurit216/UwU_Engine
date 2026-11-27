@@ -3,6 +3,10 @@
 #include "Engine/Core.h"
 #include "Engine/Resources/Resource.h"
 #include "Engine/Resources/ResourceTypes.h"
+#include "Engine/Jobs/JobSystem.h"
+#include "Engine/Profiling.h"
+
+#include <deque>
 
 namespace UwU_Engine
 {
@@ -65,12 +69,24 @@ namespace UwU_Engine
         std::shared_ptr<Resource<ShaderAsset>> LoadShaderAsync(const std::string& path);
         std::shared_ptr<Resource<MaterialAsset>> LoadMaterialAsync(const std::string& path);
 
+        std::shared_ptr<Resource<SceneAsset>> LoadSceneAsync(const std::string& path, bool refresh = false);
+
+        // Async requests and queue management run on the JobSystem owner thread.
+        void StartAsyncLoads(JobSystem& jobs);
+        void PumpAsyncLoads();
+        void StopAsyncLoads(JobSystem& jobs);
         void WaitForAsyncLoads();
         void Clear();
 
     private:
         ResourceManager() = default;
-        ~ResourceManager();
+        struct PendingLoad
+        {
+            std::shared_ptr<IResource> resource;
+            JobSystem::Task read;
+        };
+
+        void EnqueueLoad(PendingLoad load);
 
         template<typename T, typename Loader>
         std::shared_ptr<Resource<T>> LoadWithCache(
@@ -107,44 +123,41 @@ namespace UwU_Engine
             const std::string& path,
             std::unordered_map<std::string, std::shared_ptr<Resource<T>>>& cache,
             Loader&& loader,
-            const char* typeName)
+            const char* typeName,
+            bool refresh = false)
         {
             const std::string normalized = NormalizePath(path);
             if (normalized.empty())
                 return nullptr;
 
-            std::shared_ptr<Resource<T>> resource;
-            bool shouldStartLoading = false;
-            {
-                std::scoped_lock lock(m_cacheMutex);
-                auto it = cache.find(normalized);
-                if (it != cache.end())
+            std::scoped_lock lock(m_cacheMutex);
+            if (const auto it = cache.find(normalized); it != cache.end() && !refresh)
+                return it->second;
+
+            auto resource = std::make_shared<Resource<T>>(normalized);
+            resource->MarkLoading();
+            EnqueueLoad({ resource, [resource, loader = std::forward<Loader>(loader), typeName]()
                 {
-                    return it->second;
-                }
-
-                resource = std::make_shared<Resource<T>>(normalized);
-                resource->MarkLoading();
-                cache[normalized] = resource;
-                shouldStartLoading = true;
-            }
-
-            if (shouldStartLoading)
-            {
-                using LoaderType = std::decay_t<Loader>;
-                LoaderType asyncLoader = std::forward<Loader>(loader);
-                std::thread worker(
-                    [resource, normalized, asyncLoader = std::move(asyncLoader), typeName]()
+                    UWU_PROFILE_ZONE("Resource load job");
+                    try
                     {
-                        LoadIntoResource(resource, normalized, asyncLoader, typeName);
-                    });
-                {
-                    std::scoped_lock lock(m_cacheMutex);
-                    m_workers.push_back(std::move(worker));
-                }
-                UWU_ENGINE_INFO("[ResourceManager] Async loading {} '{}'", typeName, normalized);
-            }
-
+                        LoadIntoResource(resource, resource->GetPath(), loader, typeName);
+                    }
+                    catch (const std::exception& error)
+                    {
+                        resource->MarkFailed(error.what());
+                        UWU_ENGINE_WARN("[ResourceManager] {} '{}' failed: {}",
+                            typeName, resource->GetPath(), error.what());
+                    }
+                    catch (...)
+                    {
+                        resource->MarkFailed("unknown loader exception");
+                        UWU_ENGINE_ERROR("[ResourceManager] {} '{}' failed with an unknown exception",
+                            typeName, resource->GetPath());
+                    }
+                } });
+            if (m_jobs)
+                cache[normalized] = resource;
             return resource;
         }
 
@@ -184,6 +197,10 @@ namespace UwU_Engine
         std::unordered_map<std::string, std::shared_ptr<Resource<TextureAsset>>> m_textureCache;
         std::unordered_map<std::string, std::shared_ptr<Resource<ShaderAsset>>> m_shaderCache;
         std::unordered_map<std::string, std::shared_ptr<Resource<MaterialAsset>>> m_materialCache;
-        std::vector<std::thread> m_workers;
+        std::unordered_map<std::string, std::shared_ptr<Resource<SceneAsset>>> m_sceneCache;
+        std::deque<PendingLoad> m_pendingLoads;
+        std::vector<JobSystem::Handle> m_activeLoads;
+        JobSystem* m_jobs = nullptr;
+        size_t m_maxActiveLoads = 0;
     };
 }

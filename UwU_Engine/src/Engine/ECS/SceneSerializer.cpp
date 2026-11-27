@@ -3,11 +3,17 @@
 
 #include "Engine/ECS/Components.h"
 #include "Engine/Renderer/MeshGeometry.h"
+#include "Engine/Profiling.h"
 
 #include <nlohmann/json.hpp>
 
 namespace UwU_Engine
 {
+    struct SceneDocument
+    {
+        nlohmann::json entities;
+    };
+
     namespace
     {
         using Json = nlohmann::json;
@@ -258,6 +264,9 @@ namespace UwU_Engine
             if (const auto* transform = world.GetComponent<TransformComponent>(entity))
                 node["transform"] = WriteTransform(*transform);
 
+            if (const auto* spin = world.GetComponent<SpinComponent>(entity))
+                node["spin"] = Json{ { "degreesPerSecondZ", spin->degreesPerSecondZ } };
+
             if (const auto* mesh = world.GetComponent<MeshRendererComponent>(entity))
             {
                 const Color4 color = mesh->material.baseColor;
@@ -344,32 +353,57 @@ namespace UwU_Engine
         return true;
     }
 
-    bool SceneSerializer::Load(World& world, const std::string& filePath, const std::wstring& fallbackShaderPath) const
+    bool SceneSerializer::Read(const std::string& filePath, SceneAsset& scene, std::string& error)
     {
+        UWU_PROFILE_ZONE("Read and parse scene");
         std::ifstream file(filePath);
         if (!file.is_open())
         {
-            UWU_ENGINE_WARN("[SceneSerializer] Cannot open '{}'", filePath);
+            error = "cannot open scene file";
             return false;
         }
 
-        Json root;
-        try
+        Json root = Json::parse(file);
+        auto entities = root.is_object() ? root.find("entities") : root.end();
+        if (entities == root.end() || !entities->is_array())
         {
-            root = Json::parse(file);
-        }
-        catch (const std::exception& e)
-        {
-            UWU_ENGINE_ERROR("[SceneSerializer] Parse error in '{}': {}", filePath, e.what());
+            error = "scene has no entities array";
             return false;
         }
 
-        const Json* entities = FindMember(root, "entities");
-        if (!entities || !entities->is_array())
+        for (Json& entity : *entities)
         {
-            UWU_ENGINE_WARN("[SceneSerializer] '{}' has no entities array", filePath);
-            return false;
+            if (!entity.is_object())
+                continue;
+            auto mesh = entity.find("meshRenderer");
+            if (mesh == entity.end() || !mesh->is_object())
+                continue;
+
+            auto resolve = [&](const char* key, std::vector<std::string>& paths)
+            {
+                const std::string path = ResolveSceneAssetPath(filePath, ReadString(*mesh, key));
+                if (!path.empty())
+                {
+                    (*mesh)[key] = path;
+                    paths.push_back(path);
+                }
+            };
+            resolve("meshPath", scene.meshes);
+            resolve("texturePath", scene.textures);
+            resolve("materialPath", scene.materials);
+            resolve("shaderPath", scene.shaders);
         }
+        scene.document = std::make_shared<SceneDocument>(SceneDocument{ std::move(*entities) });
+        return true;
+    }
+
+    bool SceneSerializer::Apply(World& world, const SceneAsset& scene, const std::wstring& fallbackShaderPath) const
+    {
+        UWU_PROFILE_ZONE("Apply scene to ECS");
+        if (!scene.document)
+            return false;
+
+        const Json* entities = &scene.document->entities;
 
         world.Clear();
 
@@ -395,6 +429,14 @@ namespace UwU_Engine
             if (transform && transform->is_object())
                 world.AddComponent<TransformComponent>(entity, ReadTransform(*transform));
 
+            const Json* spin = FindMember(node, "spin");
+            if (spin && spin->is_object())
+            {
+                const float speed = ReadFloat(*spin, "degreesPerSecondZ", 0.0f);
+                if (std::isfinite(speed))
+                    world.AddComponent<SpinComponent>(entity, SpinComponent{ speed });
+            }
+
             const Json* meshRenderer = FindMember(node, "meshRenderer");
             if (meshRenderer && meshRenderer->is_object())
             {
@@ -405,15 +447,9 @@ namespace UwU_Engine
 
                 MeshData mesh = MeshFactory::CreatePrimitive(primitive, color);
 
-                const std::string meshPath = ResolveSceneAssetPath(
-                    filePath,
-                    ReadString(*meshRenderer, "meshPath"));
-                const std::string texturePath = ResolveSceneAssetPath(
-                    filePath,
-                    ReadString(*meshRenderer, "texturePath"));
-                const std::string materialPath = ResolveSceneAssetPath(
-                    filePath,
-                    ReadString(*meshRenderer, "materialPath"));
+                const std::string meshPath = ReadString(*meshRenderer, "meshPath");
+                const std::string texturePath = ReadString(*meshRenderer, "texturePath");
+                const std::string materialPath = ReadString(*meshRenderer, "materialPath");
 
                 mesh.sourcePath = meshPath;
 
@@ -507,7 +543,7 @@ namespace UwU_Engine
         }
 
         RebuildHierarchyChildren(world);
-        UWU_ENGINE_INFO("[SceneSerializer] Loaded scene '{}' ({} entities)", filePath, world.EntityCount());
+        UWU_ENGINE_INFO("[SceneSerializer] Applied scene ({} entities)", world.EntityCount());
         return true;
     }
 }

@@ -26,7 +26,9 @@ namespace UwU_Engine
                 return false;
 
             void* mappedData = nullptr;
-            buffer->Map(0, nullptr, &mappedData);
+            if (FAILED(buffer->Map(0, nullptr, &mappedData)))
+                return false;
+
             memcpy(mappedData, data, byteSize);
             buffer->Unmap(0, nullptr);
             return true;
@@ -46,8 +48,14 @@ namespace UwU_Engine
             return false;
         }
 
-        std::vector<Vertex> vertices;
-        vertices.resize(meshData.vertices.size());
+        if (meshData.vertices.size() > (std::numeric_limits<UINT>::max)() / sizeof(Vertex)
+            || meshData.indices.size() > (std::numeric_limits<UINT>::max)() / sizeof(uint32_t))
+        {
+            UWU_ENGINE_ERROR("[DX12MeshGeometry] Vertex or index buffer exceeds the view size limit");
+            return false;
+        }
+
+        std::vector<Vertex> vertices(meshData.vertices.size());
         for (size_t i = 0; i < vertices.size(); ++i)
         {
             vertices[i].Position = {
@@ -97,15 +105,6 @@ namespace UwU_Engine
         UWU_ENGINE_INFO("[DX12MeshGeometry] Created geometry: {} vertices, {} indices",
             vertices.size(), m_indexCount);
         return true;
-    }
-
-    void DX12MeshGeometry::Shutdown()
-    {
-        m_vertexBuffer.Reset();
-        m_indexBuffer.Reset();
-        m_vertexBufferView = {};
-        m_indexBufferView = {};
-        m_indexCount = 0;
     }
 
     std::vector<D3D12_INPUT_ELEMENT_DESC> DX12MeshGeometry::GetInputLayout()

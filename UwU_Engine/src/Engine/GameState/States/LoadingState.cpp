@@ -4,28 +4,15 @@
 #include "Engine/Resources/ResourceManager.h"
 #include "Engine/Profiling.h"
 
-#include <nlohmann/json.hpp>
+#include <imgui.h>
 
 namespace UwU_Engine
 {
     namespace
     {
-        using Json = nlohmann::json;
-
-        const Json* FindMember(const Json& object, const char* key)
-        {
-            if (!object.is_object())
-                return nullptr;
-
-            const auto it = object.find(key);
-            return it == object.end() ? nullptr : &(*it);
-        }
-
-        std::string ReadString(const Json& object, const char* key)
-        {
-            const Json* value = FindMember(object, key);
-            return value && value->is_string() ? value->get<std::string>() : std::string{};
-        }
+        constexpr ImGuiWindowFlags kLoadingWindowFlags = ImGuiWindowFlags_NoDecoration
+            | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoDocking
+            | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoInputs;
 
         std::string NarrowPath(const std::wstring& value)
         {
@@ -44,40 +31,6 @@ namespace UwU_Engine
             return std::filesystem::path(path).lexically_normal().string();
         }
 
-        std::string ResolveSceneAssetPath(const std::string& scenePath, const std::string& assetPath)
-        {
-            if (assetPath.empty())
-                return {};
-
-            std::filesystem::path path(assetPath);
-            if (path.is_absolute() || std::filesystem::exists(path))
-                return path.lexically_normal().string();
-
-            std::filesystem::path sceneFile(scenePath);
-            sceneFile = sceneFile.lexically_normal();
-
-            std::filesystem::path sourcePrefix;
-            for (const auto& part : sceneFile)
-            {
-                if (part == "Assets")
-                    break;
-
-                sourcePrefix /= part;
-            }
-
-            if (!sourcePrefix.empty())
-            {
-                std::filesystem::path sourceAssetPath = sourcePrefix / path;
-                if (std::filesystem::exists(sourceAssetPath))
-                    return sourceAssetPath.lexically_normal().string();
-            }
-
-            std::filesystem::path sceneRelativePath = sceneFile.parent_path() / path;
-            if (std::filesystem::exists(sceneRelativePath))
-                return sceneRelativePath.lexically_normal().string();
-
-            return path.lexically_normal().string();
-        }
     }
 
     LoadingState::LoadingState(StateFactory nextFactory, float minimumDisplaySeconds)
@@ -101,7 +54,8 @@ namespace UwU_Engine
         UWU_PROFILE_MESSAGE("Scene preload started");
         m_elapsed = 0.0f;
         m_lastLoggedProgress = -1.0f;
-        m_preloadStarted = false;
+        m_sceneResourcesQueued = false;
+        m_sceneResource.reset();
         m_trackedResources.clear();
         m_meshResources.clear();
         m_materialResources.clear();
@@ -117,7 +71,8 @@ namespace UwU_Engine
     {
         UWU_PROFILE_ZONE("Check scene preload");
         m_elapsed += dt;
-        UpdateDependentResources();
+        const bool sceneScanned = QueueSceneResources();
+        const bool dependenciesQueued = UpdateDependentResources();
 
         const float progress = GetProgress();
         UWU_PROFILE_PLOT("Scene preload progress (%)", static_cast<double>(progress) * 100.0);
@@ -130,7 +85,7 @@ namespace UwU_Engine
             m_lastLoggedProgress = progress;
         }
 
-        if (IsLoadingComplete() && m_elapsed >= m_minimumDisplaySeconds)
+        if (sceneScanned && dependenciesQueued && progress >= 1.0f && m_elapsed >= m_minimumDisplaySeconds)
         {
             UWU_PROFILE_MESSAGE("Scene preload finished; transition requested");
             UWU_ENGINE_INFO("[LoadingState] Resource loading complete - transitioning");
@@ -140,92 +95,82 @@ namespace UwU_Engine
         return StateTransition::None();
     }
 
-    void LoadingState::Render(const StateContext& ctx)
+    void LoadingState::Render(const StateContext& /*ctx*/)
     {
+        if (!ImGui::GetCurrentContext())
+            return;
+
+        ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+        ImGui::Begin("Loading resources", nullptr, kLoadingWindowFlags);
+        ImGui::TextUnformatted("Loading scene resources...");
+        ImGui::ProgressBar(GetProgress(), ImVec2(240.0f, 0.0f));
+        ImGui::End();
     }
 
     void LoadingState::StartPreload()
     {
-        if (m_preloadStarted)
-            return;
-
-        m_preloadStarted = true;
-
-        if (!m_preloadDesc.scenePath.empty())
-            PreloadSceneResources(m_preloadDesc.scenePath);
-
-        const std::string fallbackShaderPath = NarrowPath(m_preloadDesc.fallbackShaderPath);
-        if (!fallbackShaderPath.empty())
-            QueueShader(fallbackShaderPath);
-
-        UWU_ENGINE_INFO("[LoadingState] Started resource preload: {} queued resource(s)",
-            m_trackedResources.size());
+        m_sceneResource = ResourceManager::Instance().LoadSceneAsync(m_preloadDesc.scenePath);
+        TrackResource(m_sceneResource);
+        QueueShader(NarrowPath(m_preloadDesc.fallbackShaderPath));
     }
 
-    void LoadingState::PreloadSceneResources(const std::string& scenePath)
+    bool LoadingState::QueueSceneResources()
     {
-        std::ifstream file(scenePath);
-        if (!file.is_open())
+        if (m_sceneResourcesQueued || !m_sceneResource)
+            return true;
+
+        const ResourceState state = m_sceneResource->GetState();
+        if (state == ResourceState::Loading)
+            return false;
+
+        m_sceneResourcesQueued = true;
+        if (state == ResourceState::Loaded)
         {
-            UWU_ENGINE_WARN("[LoadingState] Cannot open scene '{}' for preload", scenePath);
-            return;
+            const auto& scene = m_sceneResource->GetData();
+            for (const auto& path : scene.meshes)
+                QueueMesh(path);
+            for (const auto& path : scene.materials)
+                QueueMaterial(path);
+            for (const auto& path : scene.textures)
+                QueueTexture(path);
+            for (const auto& path : scene.shaders)
+                QueueShader(path);
         }
 
-        Json root;
-        try
-        {
-            root = Json::parse(file);
-        }
-        catch (const std::exception& e)
-        {
-            UWU_ENGINE_WARN("[LoadingState] Cannot parse scene '{}' for preload: {}", scenePath, e.what());
-            return;
-        }
-
-        const Json* entities = FindMember(root, "entities");
-        if (!entities || !entities->is_array())
-            return;
-
-        for (const Json& entity : *entities)
-        {
-            const Json* meshRenderer = FindMember(entity, "meshRenderer");
-            if (!meshRenderer || !meshRenderer->is_object())
-                continue;
-
-            QueueMesh(ResolveSceneAssetPath(scenePath, ReadString(*meshRenderer, "meshPath")));
-            QueueMaterial(ResolveSceneAssetPath(scenePath, ReadString(*meshRenderer, "materialPath")));
-            QueueTexture(ResolveSceneAssetPath(scenePath, ReadString(*meshRenderer, "texturePath")));
-
-            const std::string shaderPath = ReadString(*meshRenderer, "shaderPath");
-            if (!shaderPath.empty())
-                QueueShader(ResolveSceneAssetPath(scenePath, shaderPath));
-        }
+        return true;
     }
 
-    void LoadingState::UpdateDependentResources()
+    bool LoadingState::UpdateDependentResources()
     {
+        bool allScanned = true;
         for (const auto& meshResource : m_meshResources)
         {
-            if (!meshResource || !meshResource->IsLoaded())
+            const ResourceState state = meshResource->GetState();
+            if (state == ResourceState::Loading)
+                allScanned = false;
+            if (state != ResourceState::Loaded)
                 continue;
 
-            const MeshMaterialData& material = meshResource->GetData().material;
+            const auto& material = meshResource->GetData().material;
             if (material.hasDiffuseTexture)
                 QueueTexture(material.diffuseTexturePath);
         }
 
         for (const auto& materialResource : m_materialResources)
         {
-            if (!materialResource || !materialResource->IsLoaded())
+            const ResourceState state = materialResource->GetState();
+            if (state == ResourceState::Loading)
+                allScanned = false;
+            if (state != ResourceState::Loaded)
                 continue;
 
-            const MaterialAsset& materialAsset = materialResource->GetData();
-            if (materialAsset.hasTexturePath)
-                QueueTexture(materialAsset.material.texturePath);
-
-            if (materialAsset.hasShaderPath)
-                QueueShader(NarrowPath(materialAsset.material.shaderPath));
+            const auto& asset = materialResource->GetData();
+            if (asset.hasTexturePath)
+                QueueTexture(asset.material.texturePath);
+            if (asset.hasShaderPath)
+                QueueShader(NarrowPath(asset.material.shaderPath));
         }
+        return allScanned;
     }
 
     void LoadingState::TrackResource(const std::shared_ptr<IResource>& resource)
@@ -278,21 +223,6 @@ namespace UwU_Engine
             m_materialResources.push_back(resource);
             TrackResource(resource);
         }
-    }
-
-    bool LoadingState::IsLoadingComplete() const
-    {
-        for (const auto& resource : m_trackedResources)
-        {
-            if (!resource)
-                continue;
-
-            const ResourceState state = resource->GetState();
-            if (state == ResourceState::Unloaded || state == ResourceState::Loading)
-                return false;
-        }
-
-        return true;
     }
 
     float LoadingState::GetProgress() const

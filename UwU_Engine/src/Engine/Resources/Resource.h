@@ -35,6 +35,11 @@ namespace UwU_Engine
         bool IsLoading() const { return GetState() == ResourceState::Loading; }
         bool IsFailed() const { return GetState() == ResourceState::Failed; }
 
+        void MarkFailed(std::string error)
+        {
+            SetState(ResourceState::Failed, std::move(error));
+        }
+
     protected:
         void SetState(ResourceState state, std::string error = {})
         {
@@ -78,11 +83,6 @@ namespace UwU_Engine
         {
             m_data = std::move(data);
             MarkLoaded(lastWriteTime);
-        }
-
-        void MarkFailed(std::string error)
-        {
-            SetState(ResourceState::Failed, std::move(error));
         }
 
     private:

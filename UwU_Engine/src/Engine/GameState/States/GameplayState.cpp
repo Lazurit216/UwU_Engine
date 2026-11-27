@@ -2,6 +2,9 @@
 #include "GameplayState.h"
 #include "Engine/Renderer/MeshGeometry.h"
 
+#include <imgui.h>
+#include <numbers>
+
 namespace UwU_Engine
 {
     namespace
@@ -37,16 +40,14 @@ namespace UwU_Engine
         m_physicsDebugRenderSystem.SetShaderPath(m_shaderPath);
 
         m_renderSystem.Shutdown(m_world);
-        if (m_scenePath.empty() || !m_sceneSerializer.Load(m_world, m_scenePath, m_shaderPath))
-        {
-            UWU_ENGINE_WARN("[Gameplay] Scene file unavailable - using built-in ECS demo scene");
-            BuildDemoScene();
-        }
+        m_sceneFallbackPath.clear();
+        m_buildDemoOnLoadFailure = true;
+        m_updateScenePath = false;
+        m_pendingScene = ResourceManager::Instance().LoadSceneAsync(m_scenePath);
+        if (m_pendingScene)
+            ApplyPendingSceneLoad();
         else
-        {
-            BindDemoSceneEntities();
-            UWU_ENGINE_INFO("[Gameplay] Scene loaded from '{}'", m_scenePath);
-        }
+            BuildDemoScene();
 
         if (!ctx.renderer)
             UWU_ENGINE_ERROR("[Gameplay] OnEnter: ctx.renderer is null");
@@ -73,6 +74,7 @@ namespace UwU_Engine
         m_renderSystem.Shutdown(m_world);
         m_physicsDebugRenderSystem.Shutdown();
         m_physicsSystem.ClearEventListeners();
+        m_pendingScene.reset();
         m_world.Clear();
     }
 
@@ -81,18 +83,48 @@ namespace UwU_Engine
         return m_sceneSerializer.Save(m_world, scenePath);
     }
 
-    bool GameplayState::LoadSceneFromFile(const std::string& scenePath)
+    void GameplayState::RequestSceneLoad(const std::string& scenePath, bool updateScenePath)
     {
+        UWU_PROFILE_MESSAGE("Scene load requested");
+        m_pendingScene = ResourceManager::Instance().LoadSceneAsync(scenePath, true);
+        m_sceneFallbackPath.clear();
+        m_buildDemoOnLoadFailure = false;
+        m_updateScenePath = updateScenePath;
+    }
+
+    std::optional<bool> GameplayState::ApplyPendingSceneLoad()
+    {
+        if (!m_pendingScene || m_pendingScene->IsLoading())
+            return std::nullopt;
+
+        auto scene = std::move(m_pendingScene);
+        if (!scene->IsLoaded())
+        {
+            UWU_ENGINE_WARN("[Gameplay] Could not load scene '{}': {}", scene->GetPath(), scene->GetError());
+            if (!m_sceneFallbackPath.empty())
+            {
+                m_pendingScene = ResourceManager::Instance().LoadSceneAsync(m_sceneFallbackPath, true);
+                m_sceneFallbackPath.clear();
+                return std::nullopt;
+            }
+            if (m_buildDemoOnLoadFailure)
+                BuildDemoScene();
+            return false;
+        }
+
         m_renderSystem.Shutdown(m_world);
         m_physicsDebugRenderSystem.Shutdown();
-
-        if (!m_sceneSerializer.Load(m_world, scenePath, m_shaderPath))
+        if (!m_sceneSerializer.Apply(m_world, scene->GetData(), m_shaderPath))
             return false;
 
-        m_scenePath = scenePath;
-        m_sceneSavePath = MakeSceneSavePath(m_scenePath);
+        if (m_updateScenePath)
+        {
+            m_scenePath = scene->GetPath();
+            m_sceneSavePath = MakeSceneSavePath(m_scenePath);
+        }
         BindDemoSceneEntities();
-        UWU_ENGINE_INFO("[Gameplay] Scene loaded from editor menu: '{}'", m_scenePath);
+        UWU_PROFILE_MESSAGE("Scene applied");
+        UWU_ENGINE_INFO("[Gameplay] Scene loaded from '{}'", scene->GetPath());
         return true;
     }
 
@@ -122,18 +154,16 @@ namespace UwU_Engine
 
         if (ke.GetKeyCode() == VK_F5)
         {
-            m_sceneSerializer.Save(m_world, m_sceneSavePath);
+            if (!IsSceneLoading())
+                m_sceneSerializer.Save(m_world, m_sceneSavePath);
             ke.Handled = true;
             return;
         }
 
         if (ke.GetKeyCode() == VK_F9)
         {
-            m_renderSystem.Shutdown(m_world);
-            m_physicsDebugRenderSystem.Shutdown();
-            if (!m_sceneSerializer.Load(m_world, m_sceneSavePath, m_shaderPath))
-                m_sceneSerializer.Load(m_world, m_scenePath, m_shaderPath);
-            BindDemoSceneEntities();
+            RequestSceneLoad(m_sceneSavePath, false);
+            m_sceneFallbackPath = m_scenePath;
             ke.Handled = true;
         }
 
@@ -159,6 +189,13 @@ namespace UwU_Engine
                 UWU_ENGINE_INFO("[Gameplay] Applied impulse to Physics sphere");
             }
         }
+        m_world.ForEach<SpinComponent, TransformComponent>(
+            [fixedDt](EntityId, const SpinComponent& spin, TransformComponent& transform)
+            {
+                constexpr float pi = std::numbers::pi_v<float>;
+                const float step = spin.degreesPerSecondZ * (pi / 180.0f) * fixedDt;
+                transform.rotationZ = std::remainder(transform.rotationZ + step, 2.0f * pi);
+            });
         m_physicsSystem.FixedUpdate(m_world, fixedDt);
 
         auto* sphereTransform = m_world.GetComponent<TransformComponent>(m_sphereEntity);
@@ -174,6 +211,7 @@ namespace UwU_Engine
 
     StateTransition GameplayState::Update(const StateContext& ctx, float dt)
     {
+        ApplyPendingSceneLoad();
         if (m_pendingPush)
         {
             auto s = std::move(m_pendingPush);
@@ -215,8 +253,20 @@ namespace UwU_Engine
             return;
         }
 
-        m_renderSystem.Render(m_world, ctx.renderer);
-        m_physicsDebugRenderSystem.Render(m_world, ctx.renderer);
+        const bool sceneDrawableAttempted = m_renderSystem.Render(m_world, ctx.renderer);
+        m_physicsDebugRenderSystem.Render(m_world, ctx.renderer, !sceneDrawableAttempted);
+
+        if (ImGui::GetCurrentContext() && (m_pendingScene || m_renderSystem.IsLoadingResources()))
+        {
+            const ImGuiViewport* viewport = ImGui::GetMainViewport();
+            ImGui::SetNextWindowPos(ImVec2(viewport->GetCenter().x, viewport->WorkPos.y + 36.0f),
+                ImGuiCond_Always, ImVec2(0.5f, 0.0f));
+            ImGui::Begin("Scene loading status", nullptr, ImGuiWindowFlags_NoDecoration
+                | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoDocking
+                | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoInputs);
+            ImGui::TextUnformatted(m_pendingScene ? "Loading scene..." : "Preparing scene resources...");
+            ImGui::End();
+        }
     }
 
     void GameplayState::BuildDemoScene()

@@ -1,6 +1,8 @@
 #include "uwupch.h"
 #include "ResourceManager.h"
 
+#include "Engine/ECS/SceneSerializer.h"
+
 #include "Engine/Resources/MaterialLoader.h"
 #include "Engine/Resources/MeshLoader.h"
 #include "Engine/Resources/ShaderLoader.h"
@@ -12,11 +14,6 @@ namespace UwU_Engine
     {
         static ResourceManager manager;
         return manager;
-    }
-
-    ResourceManager::~ResourceManager()
-    {
-        WaitForAsyncLoads();
     }
 
     std::shared_ptr<Resource<MeshAsset>> ResourceManager::LoadMesh(const std::string& path)
@@ -115,18 +112,81 @@ namespace UwU_Engine
             "material");
     }
 
-    void ResourceManager::WaitForAsyncLoads()
+    std::shared_ptr<Resource<SceneAsset>> ResourceManager::LoadSceneAsync(const std::string& path, bool refresh)
     {
-        std::vector<std::thread> workers;
+        return LoadWithCacheAsync(path, m_sceneCache, SceneSerializer::Read, "scene", refresh);
+    }
+
+    void ResourceManager::StartAsyncLoads(JobSystem& jobs)
+    {
+        if (m_jobs || jobs.WorkerCount() == 0)
+            throw std::logic_error("ResourceManager requires one running JobSystem");
+
+        // Keep the enkiTS submission pipe far from saturation.
+        m_maxActiveLoads = (std::min)(4u, jobs.WorkerCount());
+        m_activeLoads.reserve(m_maxActiveLoads);
+        m_jobs = &jobs;
+    }
+
+    void ResourceManager::EnqueueLoad(PendingLoad load)
+    {
+        if (m_jobs)
+            m_pendingLoads.push_back(std::move(load));
+        else
+            load.resource->MarkFailed("resource loading is stopped");
+    }
+
+    void ResourceManager::PumpAsyncLoads()
+    {
+        UWU_PROFILE_ZONE("Resource job pump");
+        if (!m_jobs)
+            return;
+
+        std::erase_if(m_activeLoads, JobSystem::IsComplete);
+        const size_t toSubmit = (std::min)(m_pendingLoads.size(), m_maxActiveLoads - m_activeLoads.size());
+        for (size_t i = 0; i < toSubmit; ++i)
         {
-            std::scoped_lock lock(m_cacheMutex);
-            workers.swap(m_workers);
+            PendingLoad load = std::move(m_pendingLoads.front());
+            m_pendingLoads.pop_front();
+            try
+            {
+                m_activeLoads.push_back(m_jobs->Submit(std::move(load.read), JobPriority::Background));
+            }
+            catch (const std::exception& error)
+            {
+                load.resource->MarkFailed(error.what());
+                UWU_ENGINE_ERROR("[ResourceManager] Cannot schedule '{}': {}", load.resource->GetPath(), error.what());
+            }
         }
 
-        for (std::thread& worker : workers)
+        UWU_PROFILE_PLOT("Resource jobs queued", static_cast<int64_t>(m_pendingLoads.size()));
+        UWU_PROFILE_PLOT("Resource jobs in flight", static_cast<int64_t>(m_activeLoads.size()));
+    }
+
+    void ResourceManager::StopAsyncLoads(JobSystem& jobs)
+    {
+        if (m_jobs != &jobs)
+            return;
+
+        UWU_PROFILE_ZONE("Resource loading shutdown");
+        std::erase_if(m_activeLoads, JobSystem::IsComplete);
+        UWU_ENGINE_INFO("[ResourceManager] Stopping loading: {} queued, {} submitted",
+            m_pendingLoads.size(), m_activeLoads.size());
+        for (const PendingLoad& load : m_pendingLoads)
+            load.resource->MarkFailed("resource loading stopped during shutdown");
+        m_pendingLoads.clear();
+        Clear();
+        m_jobs = nullptr;
+    }
+
+    void ResourceManager::WaitForAsyncLoads()
+    {
+        while (!m_pendingLoads.empty() || !m_activeLoads.empty())
         {
-            if (worker.joinable())
-                worker.join();
+            PumpAsyncLoads();
+            for (const auto& job : m_activeLoads)
+                m_jobs->Wait(job);
+            m_activeLoads.clear();
         }
     }
 
@@ -139,6 +199,7 @@ namespace UwU_Engine
         m_textureCache.clear();
         m_shaderCache.clear();
         m_materialCache.clear();
+        m_sceneCache.clear();
     }
 
     std::string ResourceManager::NormalizePath(const std::string& path) const

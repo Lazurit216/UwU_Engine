@@ -46,6 +46,17 @@ namespace UwU_Engine
         ShaderProgramData shader;
     };
 
+    struct SceneDocument;
+
+    struct SceneAsset
+    {
+        std::shared_ptr<const SceneDocument> document;
+        std::vector<std::string> meshes;
+        std::vector<std::string> materials;
+        std::vector<std::string> textures;
+        std::vector<std::string> shaders;
+    };
+
     struct MaterialAsset
     {
         MaterialDesc material;

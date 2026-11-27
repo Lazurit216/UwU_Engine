@@ -1,6 +1,7 @@
 {
   "engine": {
     "vsync": true,
+    "spatialCulling": false,
     "logLevel": "Trace"
   },
   "windows": {

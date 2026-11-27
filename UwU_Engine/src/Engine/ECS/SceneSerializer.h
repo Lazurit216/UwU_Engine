@@ -2,6 +2,7 @@
 
 #include "Engine/Core.h"
 #include "Engine/ECS/World.h"
+#include "Engine/Resources/ResourceTypes.h"
 
 namespace UwU_Engine
 {
@@ -9,6 +10,7 @@ namespace UwU_Engine
     {
     public:
         bool Save(World& world, const std::string& filePath) const;
-        bool Load(World& world, const std::string& filePath, const std::wstring& fallbackShaderPath) const;
+        static bool Read(const std::string& filePath, SceneAsset& scene, std::string& error);
+        bool Apply(World& world, const SceneAsset& scene, const std::wstring& fallbackShaderPath) const;
     };
 }

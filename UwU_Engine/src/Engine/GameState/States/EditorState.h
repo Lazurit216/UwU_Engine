@@ -41,7 +41,6 @@ namespace UwU_Engine
         void DrawMaterialAssetPicker(EntityId entity, MeshRendererComponent& mesh);
         void AddDefaultMeshRenderer(World& world, EntityId entity);
         void ApplyMeshRendererColor(EntityId entity, MeshRendererComponent& mesh);
-        void ResetMeshRendererDrawable(MeshRendererComponent& mesh);
         void SetMeshResourcePath(EntityId entity, MeshRendererComponent& mesh, const std::filesystem::path& path);
         void SetMaterialResourcePath(EntityId entity, MeshRendererComponent& mesh, const std::filesystem::path& path);
         void SetEntityParent(World& world, EntityId entity, EntityId parent);
@@ -73,12 +72,9 @@ namespace UwU_Engine
         std::filesystem::path m_assetsRoot;
         std::filesystem::path m_currentScenePath;
         std::filesystem::path m_playSnapshotPath;
-        std::filesystem::path m_pendingSceneLoadPath;
         std::vector<std::filesystem::path> m_assetEntries;
 
         bool m_simulationEnabled = false;
-        bool m_pendingSceneLoad = false;
-        bool m_restoreEditAfterSceneLoad = false;
         bool m_debugDrawEnabled = true;
         bool m_dockLayoutBuilt = false;
         uint32_t m_sceneDockNodeId = 0;

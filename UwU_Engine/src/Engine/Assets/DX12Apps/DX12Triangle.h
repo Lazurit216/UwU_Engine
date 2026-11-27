@@ -7,6 +7,7 @@
 namespace UwU_Engine
 {
     class DX12Renderer;
+    struct DX12Texture;
 
     class UWU_API DX12Triangle final : public IDrawable
     {
@@ -28,8 +29,6 @@ namespace UwU_Engine
     private:
         bool CreateRootSignature(ID3D12Device* device);
         bool BuildShadersAndInputLayout(const DrawableDesc& desc);
-        bool BuildGeometry(ID3D12Device* device, const DrawableDesc& desc);
-        bool BuildTexture(ID3D12Device* device, const DrawableDesc& desc);
         bool BuildConstantBuffer(ID3D12Device* device);
         bool BuildPSO(ID3D12Device* device);
 
@@ -37,15 +36,13 @@ namespace UwU_Engine
         DX12Renderer* m_renderer = nullptr; // borrowed, not owned
 
         Microsoft::WRL::ComPtr<ID3D12RootSignature> m_rootSignature;
-        Microsoft::WRL::ComPtr<ID3D12Resource>      m_textureResource;
-        Microsoft::WRL::ComPtr<ID3D12Resource>      m_textureUploadBuffer;
-        Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> m_srvHeap;
+        std::shared_ptr<const DX12Texture>          m_texture;
 
         Microsoft::WRL::ComPtr<ID3D12Resource>      m_cbResource;
         void* m_cbMapped = nullptr;
         D3D12_GPU_VIRTUAL_ADDRESS                   m_cbGPUAddress = 0;
 
-        DX12MeshGeometry                      m_geometry;
+        std::shared_ptr<const DX12MeshGeometry> m_geometry;
         DX12Shader                            m_vs;
         DX12Shader                            m_ps;
         DX12PipelineState                     m_pso;

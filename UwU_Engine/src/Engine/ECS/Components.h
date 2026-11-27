@@ -24,6 +24,11 @@ namespace UwU_Engine
         float rotationZ = 0.0f;
     };
 
+    struct SpinComponent
+    {
+        float degreesPerSecondZ = 0.0f;
+    };
+
     struct TagComponent
     {
         std::string name;
@@ -41,6 +46,7 @@ namespace UwU_Engine
         std::shared_ptr<Resource<ShaderAsset>> shaderResource;
         std::shared_ptr<Resource<MaterialAsset>> materialResource;
         std::unique_ptr<IDrawable> drawable;
+        bool drawableDirty = true;
         bool initFailedLogged = false;
         bool unsupportedLogged = false;
         bool textureUnsupportedLogged = false;
@@ -82,6 +88,7 @@ namespace UwU_Engine
             shaderResource = std::move(other.shaderResource);
             materialResource = std::move(other.materialResource);
             drawable = std::move(other.drawable);
+            drawableDirty = other.drawableDirty;
             initFailedLogged = other.initFailedLogged;
             unsupportedLogged = other.unsupportedLogged;
             textureUnsupportedLogged = other.textureUnsupportedLogged;
@@ -95,6 +102,12 @@ namespace UwU_Engine
             materialResourceApplied = other.materialResourceApplied;
             placeholderMeshApplied = other.placeholderMeshApplied;
             return *this;
+        }
+
+        void InvalidateDrawable()
+        {
+            drawableDirty = true;
+            initFailedLogged = false;
         }
 
         ~MeshRendererComponent()

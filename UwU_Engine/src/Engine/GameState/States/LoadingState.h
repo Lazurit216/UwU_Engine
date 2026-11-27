@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 #include "Engine/GameState/IGameState.h"
 #include "Engine/Resources/Resource.h"
@@ -31,14 +31,13 @@ namespace UwU_Engine
 
     private:
         void StartPreload();
-        void PreloadSceneResources(const std::string& scenePath);
-        void UpdateDependentResources();
+        bool QueueSceneResources();
+        bool UpdateDependentResources();
         void TrackResource(const std::shared_ptr<IResource>& resource);
         void QueueMesh(const std::string& path);
         void QueueTexture(const std::string& path);
         void QueueShader(const std::string& path);
         void QueueMaterial(const std::string& path);
-        bool IsLoadingComplete() const;
         float GetProgress() const;
 
         StateFactory m_nextFactory;
@@ -46,7 +45,8 @@ namespace UwU_Engine
         float m_minimumDisplaySeconds = 0.0f;
         float m_elapsed = 0.0f;
         float m_lastLoggedProgress = -1.0f;
-        bool m_preloadStarted = false;
+        bool m_sceneResourcesQueued = false;
+        std::shared_ptr<Resource<SceneAsset>> m_sceneResource;
 
         std::vector<std::shared_ptr<IResource>> m_trackedResources;
         std::vector<std::shared_ptr<Resource<MeshAsset>>> m_meshResources;

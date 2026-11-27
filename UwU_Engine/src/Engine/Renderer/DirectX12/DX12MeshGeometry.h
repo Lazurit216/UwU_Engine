@@ -8,7 +8,6 @@ namespace UwU_Engine
     {
     public:
         bool Create(ID3D12Device* device, const MeshData& meshData);
-        void Shutdown();
 
         const D3D12_VERTEX_BUFFER_VIEW& GetVertexBufferView() const { return m_vertexBufferView; }
         const D3D12_INDEX_BUFFER_VIEW& GetIndexBufferView() const { return m_indexBufferView; }

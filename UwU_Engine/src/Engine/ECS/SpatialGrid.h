@@ -27,6 +27,8 @@ namespace UwU_Engine
         {
         }
 
+        bool Empty() const { return m_bounds.empty(); }
+
         void Clear()
         {
             m_cells.clear();

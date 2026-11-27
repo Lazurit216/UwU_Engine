@@ -53,9 +53,12 @@ protected:
 
         // State chain (state manager runs against primary renderer)
         auto makePause = []() { return std::make_shared<GamePauseState>(); };
-        auto makeGameplay = [makePause, shaderPath, scenePath]() -> std::shared_ptr<GameplayState>
+        const bool spatialCulling = m_cfg.GetBool("engine.spatialCulling", true);
+        auto makeGameplay = [makePause, shaderPath, scenePath, spatialCulling]()
             {
-                return std::make_shared<GameplayState>(makePause, shaderPath, scenePath);
+                auto gameplay = std::make_shared<GameplayState>(makePause, shaderPath, scenePath);
+                gameplay->SetSpatialCullingEnabled(spatialCulling);
+                return gameplay;
             };
         auto makeEditor = [makeGameplay, scenePath]() -> std::shared_ptr<IGameState>
             {

@@ -79,13 +79,14 @@ namespace UwU_Engine
         int textureWidth = 0;
         int textureHeight = 0;
         int textureChannels = 0;
-        std::vector<uint8_t> texturePixels;
+        std::shared_ptr<const std::vector<uint8_t>> texturePixels;
     };
 
+    // CreateDrawable consumes these inputs synchronously during the current frame.
     struct DrawableDesc
     {
-        MeshData mesh;
-        MaterialDesc material;
+        const MeshData& mesh;
+        const MaterialDesc& material;
     };
 
     class UWU_API IDrawable

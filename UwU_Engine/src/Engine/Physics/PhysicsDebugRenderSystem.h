@@ -3,6 +3,8 @@
 #include "Engine/ECS/CameraView.h"
 #include "Engine/Physics/PhysicsSystem.h"
 #include "Engine/Renderer/IRenderer.h"
+#include "Engine/Resources/Resource.h"
+#include "Engine/Resources/ResourceTypes.h"
 
 namespace UwU_Engine
 {
@@ -13,8 +15,8 @@ namespace UwU_Engine
         bool IsVisible() const { return m_visible; }
         void ToggleVisible() { m_visible = !m_visible; }
 
-        void SetShaderPath(std::wstring shaderPath) { m_shaderPath = std::move(shaderPath); }
-        void Render(World& world, IRenderer* renderer);
+        void SetShaderPath(std::wstring shaderPath);
+        void Render(World& world, IRenderer* renderer, bool canCreateDrawable);
         void Shutdown();
 
     private:
@@ -30,7 +32,8 @@ namespace UwU_Engine
             EntityId entity,
             const TransformComponent& transform,
             const ColliderComponent& collider,
-            IRenderer* renderer);
+            IRenderer& renderer,
+            bool& canCreateDrawable);
 
         ObjectTransform BuildTransform(
             const TransformComponent& transform,
@@ -38,6 +41,7 @@ namespace UwU_Engine
             const CameraViewData& camera) const;
 
         std::wstring m_shaderPath = L"Assets\\Shaders\\Color.hlsl";
+        std::shared_ptr<Resource<ShaderAsset>> m_shader;
         bool m_visible = true;
         std::unordered_map<EntityId, DebugDrawable> m_drawables;
     };

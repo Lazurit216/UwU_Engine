@@ -1,7 +1,9 @@
 #include "uwupch.h"
 #include "EditorState.h"
 
+#include "Engine/Events/KeyboardEvents.h"
 #include "Engine/Logger.h"
+#include "Engine/Profiling.h"
 #include "Engine/Renderer/MeshGeometry.h"
 
 #include "imgui.h"
@@ -198,6 +200,10 @@ namespace UwU_Engine
         if (ImGui::GetCurrentContext())
         {
             const ImGuiIO& io = ImGui::GetIO();
+            if (m_gameplayState && !io.WantTextInput && e.GetType() == EventType::KeyPressed
+                && static_cast<KeyPressedEvent&>(e).GetKeyCode() == VK_F9)
+                return m_gameplayState->OnEvent(ctx, e);
+
             if ((IsMouseEvent(e.GetType()) && io.WantCaptureMouse)
                 || (IsKeyboardEvent(e.GetType()) && io.WantCaptureKeyboard))
             {
@@ -248,6 +254,7 @@ namespace UwU_Engine
 
     void EditorState::DrawEditorUi(const StateContext& ctx)
     {
+        UWU_PROFILE_ZONE("Editor UI");
         DrawDockspace();
         DrawToolbar();
 
@@ -307,7 +314,7 @@ namespace UwU_Engine
 
         if (ImGui::BeginMenu("File"))
         {
-            if (ImGui::MenuItem("Save Scene"))
+            if (ImGui::MenuItem("Save Scene", nullptr, false, m_gameplayState && !m_gameplayState->IsSceneLoading()))
                 SaveCurrentScene();
             DrawLoadSceneMenu();
             if (ImGui::MenuItem("Rescan Assets"))
@@ -316,10 +323,21 @@ namespace UwU_Engine
         }
 
         ImGui::Separator();
+        ImGui::BeginDisabled(!m_gameplayState || m_gameplayState->IsSceneLoading());
         if (ImGui::Button(m_simulationEnabled ? "Edit" : "Play"))
             TogglePlayMode();
+        ImGui::EndDisabled();
         ImGui::SameLine();
         ImGui::Checkbox("Debug Draw", &m_debugDrawEnabled);
+
+        if (m_gameplayState)
+        {
+            ImGui::SameLine();
+            bool spatialCulling = m_gameplayState->IsSpatialCullingEnabled();
+            if (ImGui::Checkbox("Spatial Grid", &spatialCulling))
+                m_gameplayState->SetSpatialCullingEnabled(spatialCulling);
+        }
+
         ImGui::SameLine();
         ImGui::Text("Selected: %u", m_selectedEntity);
 
@@ -364,9 +382,7 @@ namespace UwU_Engine
         }
 
         m_simulationEnabled = false;
-        m_pendingSceneLoadPath = m_playSnapshotPath;
-        m_pendingSceneLoad = true;
-        m_restoreEditAfterSceneLoad = true;
+        m_gameplayState->RequestSceneLoad(m_playSnapshotPath.string(), false);
         UWU_ENGINE_INFO("[Editor] Returning to edit mode");
     }
 
@@ -549,6 +565,7 @@ namespace UwU_Engine
 
     void EditorState::DrawHierarchy(World& world)
     {
+        UWU_PROFILE_ZONE("Editor hierarchy");
         ImGui::Begin("Hierarchy");
 
         if (ImGui::Button("Create Empty"))
@@ -927,16 +944,6 @@ namespace UwU_Engine
         QueueResetMeshRendererDrawable(entity);
     }
 
-    void EditorState::ResetMeshRendererDrawable(MeshRendererComponent& mesh)
-    {
-        if (mesh.drawable)
-        {
-            mesh.drawable->Shutdown();
-            mesh.drawable.reset();
-        }
-        mesh.initFailedLogged = false;
-    }
-
     void EditorState::SetMeshResourcePath(EntityId entity, MeshRendererComponent& mesh, const std::filesystem::path& path)
     {
         mesh.meshResourcePath = path.lexically_normal().string();
@@ -957,7 +964,7 @@ namespace UwU_Engine
         mesh.material.textureWidth = 0;
         mesh.material.textureHeight = 0;
         mesh.material.textureChannels = 0;
-        mesh.material.texturePixels.clear();
+        mesh.material.texturePixels.reset();
         mesh.textureResource.reset();
         mesh.textureResourceApplied = false;
         mesh.textureLoadFailedLogged = false;
@@ -1102,7 +1109,7 @@ namespace UwU_Engine
             for (EntityId entity : m_pendingMeshRendererDrawableResets)
             {
                 if (auto* mesh = world.GetComponent<MeshRendererComponent>(entity))
-                    ResetMeshRendererDrawable(*mesh);
+                    mesh->InvalidateDrawable();
             }
             m_pendingMeshRendererDrawableResets.clear();
         }
@@ -1247,6 +1254,7 @@ namespace UwU_Engine
 
     void EditorState::DrawStatistics(World& world)
     {
+        UWU_PROFILE_ZONE("Editor statistics");
         size_t meshRendererCount = 0;
         size_t colliderCount = 0;
         size_t rigidbodyCount = 0;
@@ -1371,30 +1379,21 @@ namespace UwU_Engine
 
     void EditorState::QueueSceneLoad(const std::filesystem::path& path)
     {
-        m_pendingSceneLoadPath = path.lexically_normal();
-        m_pendingSceneLoad = true;
-        m_restoreEditAfterSceneLoad = false;
+        if (!m_gameplayState)
+            return;
+
+        m_gameplayState->RequestSceneLoad(path.lexically_normal().string());
         m_simulationEnabled = false;
     }
 
     void EditorState::ApplyPendingSceneLoad()
     {
-        if (!m_pendingSceneLoad || !m_gameplayState)
-            return;
-
-        const std::filesystem::path scenePath = m_pendingSceneLoadPath;
-        m_pendingSceneLoad = false;
-
-        if (!m_gameplayState->LoadSceneFromFile(scenePath.string()))
+        const auto applied = m_gameplayState->ApplyPendingSceneLoad();
+        if (applied.value_or(false))
         {
-            UWU_ENGINE_WARN("[Editor] Failed to load scene '{}'", scenePath.string());
-            return;
+            m_currentScenePath = m_gameplayState->GetScenePath();
+            SelectFirstEntity(m_gameplayState->GetWorld());
         }
-
-        if (!m_restoreEditAfterSceneLoad)
-            m_currentScenePath = scenePath;
-        m_restoreEditAfterSceneLoad = false;
-        SelectFirstEntity(m_gameplayState->GetWorld());
     }
 
     void EditorState::OpenAssetFile(const std::filesystem::path& path) const

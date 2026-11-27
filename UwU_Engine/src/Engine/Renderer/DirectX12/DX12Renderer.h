@@ -1,6 +1,8 @@
-﻿#pragma once
+#pragma once
 
 #include "Engine/Renderer/IRenderer.h"
+#include "Engine/Renderer/DirectX12/DX12GeometryCache.h"
+#include "Engine/Renderer/DirectX12/DX12TextureCache.h"
 #include "Engine/Core.h"
 
 
@@ -59,6 +61,10 @@ namespace UwU_Engine
         uint32_t GetSwapChainBufferCount() const { return kSwapChainBuffers; }
 
     private:
+        friend class DX12Triangle;
+        std::shared_ptr<const DX12MeshGeometry> AcquireGeometry(const MeshData& mesh);
+        std::shared_ptr<const DX12Texture> AcquireTexture(const MaterialDesc& material);
+
         //Init helpers
         bool InitSwapChainAndResources(HWND hwnd, bool vsync);
         bool CreateDebugLayer();
@@ -72,8 +78,7 @@ namespace UwU_Engine
         bool CreateDepthStencilBuffer();
 
         //Sync helpers
-        void FlushCommandQueue();      // CPU blocks until GPU finishes
-        void WaitForPreviousFrame();
+        bool FlushCommandQueue();      // CPU blocks until GPU finishes
 
         //Descriptor helpers
         D3D12_CPU_DESCRIPTOR_HANDLE CurrentBackBufferRTV() const;
@@ -115,6 +120,9 @@ namespace UwU_Engine
         HANDLE                              m_fenceEvent = nullptr;
 
         uint32_t                            m_backBufferIndex = 0;
+        bool                                m_recordingFrame = false;
+        DX12GeometryCache                   m_geometryCache;
+        DX12TextureCache                    m_textureCache;
     };
 
 }

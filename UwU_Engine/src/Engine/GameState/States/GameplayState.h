@@ -38,9 +38,14 @@ namespace UwU_Engine
         const World& GetWorld() const { return m_world; }
         bool IsPhysicsDebugVisible() const { return m_physicsDebugRenderSystem.IsVisible(); }
         void SetPhysicsDebugVisible(bool visible) { m_physicsDebugRenderSystem.SetVisible(visible); }
+        bool IsSpatialCullingEnabled() const { return m_renderSystem.IsSpatialCullingEnabled(); }
+        void SetSpatialCullingEnabled(bool enabled) { m_renderSystem.SetSpatialCullingEnabled(enabled); }
         size_t GetPhysicsContactCount() const { return m_physicsSystem.GetContacts().size(); }
         bool SaveSceneToFile(const std::string& scenePath);
-        bool LoadSceneFromFile(const std::string& scenePath);
+        void RequestSceneLoad(const std::string& scenePath, bool updateScenePath = true);
+        bool IsSceneLoading() const { return m_pendingScene != nullptr; }
+        const std::string& GetScenePath() const { return m_scenePath; }
+        std::optional<bool> ApplyPendingSceneLoad();
         void UpdateEditorCamera(const StateContext& ctx, float dt);
 
     private:
@@ -70,6 +75,10 @@ namespace UwU_Engine
         std::wstring m_shaderPath;
         std::string m_scenePath;
         std::string m_sceneSavePath;
+        std::shared_ptr<Resource<SceneAsset>> m_pendingScene;
+        std::string m_sceneFallbackPath;
+        bool m_buildDemoOnLoadFailure = false;
+        bool m_updateScenePath = false;
 
         EntityId m_controlledEntity = kInvalidEntity;
         EntityId m_controlledChildEntity = kInvalidEntity;

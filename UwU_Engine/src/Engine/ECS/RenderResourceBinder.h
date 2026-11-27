@@ -17,10 +17,30 @@ namespace UwU_Engine
             EnsurePlaceholderMesh(mesh);
             UpdateTexture(entity, mesh);
             UpdateShader(entity, mesh);
-            return IsShaderReady(mesh);
+            return CanFinalize(mesh);
+        }
+
+        static bool HasPendingResources(const MeshRendererComponent& mesh)
+        {
+            return IsWaiting(mesh.materialResource, mesh.materialResourceApplied)
+                || IsWaiting(mesh.meshResource, mesh.meshResourceApplied)
+                || IsWaiting(mesh.textureResource, mesh.textureResourceApplied)
+                || IsWaiting(mesh.shaderResource, mesh.shaderResourceApplied);
+        }
+
+        static bool CanFinalize(const MeshRendererComponent& mesh)
+        {
+            return !HasPendingResources(mesh) && !mesh.mesh.vertices.empty()
+                && (mesh.material.shaderPath.empty() || mesh.shaderResourceApplied
+                    || !mesh.material.shaderSourceCode.empty());
         }
 
     private:
+        static bool IsWaiting(const std::shared_ptr<IResource>& resource, bool applied)
+        {
+            return resource && !applied && !resource->IsFailed();
+        }
+
         void UpdateMaterial(EntityId entity, MeshRendererComponent& mesh) const
         {
             if (mesh.materialResourcePath.empty())
@@ -36,6 +56,7 @@ namespace UwU_Engine
             if (mesh.materialResource->IsLoaded() && !mesh.materialResourceApplied)
             {
                 ApplyMaterialAsset(mesh, mesh.materialResource->GetData());
+                mesh.InvalidateDrawable();
                 mesh.materialResourceApplied = true;
                 mesh.materialLoadFailedLogged = false;
                 UWU_ENGINE_INFO("[RenderResourceBinder] Entity {} uses material resource '{}'",
@@ -69,7 +90,7 @@ namespace UwU_Engine
                 mesh.meshResourceApplied = true;
                 mesh.placeholderMeshApplied = false;
                 mesh.meshLoadFailedLogged = false;
-                ResetDrawable(mesh);
+                mesh.InvalidateDrawable();
                 UWU_ENGINE_INFO("[RenderResourceBinder] Entity {} uses mesh resource '{}'",
                     entity, mesh.meshResourcePath);
                 return;
@@ -101,10 +122,10 @@ namespace UwU_Engine
                 mesh.material.textureWidth = texture.width;
                 mesh.material.textureHeight = texture.height;
                 mesh.material.textureChannels = texture.channels;
-                mesh.material.texturePixels = texture.pixels;
+                mesh.material.texturePixels = { mesh.textureResource, &texture.pixels };
                 mesh.textureResourceApplied = true;
                 mesh.textureLoadFailedLogged = false;
-                ResetDrawable(mesh);
+                mesh.InvalidateDrawable();
                 UWU_ENGINE_INFO("[RenderResourceBinder] Entity {} uses texture resource '{}'",
                     entity, mesh.material.texturePath);
                 return;
@@ -141,7 +162,7 @@ namespace UwU_Engine
                 mesh.material.pixelProfile = shader.pixelProfile;
                 mesh.shaderResourceApplied = true;
                 mesh.shaderLoadFailedLogged = false;
-                ResetDrawable(mesh);
+                mesh.InvalidateDrawable();
                 UWU_ENGINE_INFO("[RenderResourceBinder] Entity {} uses shader resource '{}'",
                     entity, shaderPath);
                 return;
@@ -155,16 +176,6 @@ namespace UwU_Engine
             }
         }
 
-        bool IsShaderReady(const MeshRendererComponent& mesh) const
-        {
-            const std::string shaderPath = NarrowPath(mesh.material.shaderPath);
-            if (shaderPath.empty())
-                return true;
-
-            return !mesh.material.shaderSourceCode.empty()
-                || (mesh.shaderResource && mesh.shaderResource->IsLoaded() && mesh.shaderResourceApplied);
-        }
-
         void EnsurePlaceholderMesh(MeshRendererComponent& mesh) const
         {
             if (mesh.meshResourcePath.empty()
@@ -174,7 +185,7 @@ namespace UwU_Engine
 
             mesh.mesh = MeshFactory::CreateTriangle(0.35f, Color4{ 0.70f, 0.70f, 0.72f, 1.0f });
             mesh.placeholderMeshApplied = true;
-            ResetDrawable(mesh);
+            mesh.InvalidateDrawable();
         }
 
         void ApplyMaterialAsset(MeshRendererComponent& mesh, const MaterialAsset& asset) const
@@ -208,7 +219,7 @@ namespace UwU_Engine
             if (shaderSettingsChanged)
             {
                 mesh.shaderResourceApplied = false;
-                ResetDrawable(mesh);
+                mesh.InvalidateDrawable();
             }
 
             if (mesh.meshResource && mesh.meshResource->IsLoaded())
@@ -261,11 +272,11 @@ namespace UwU_Engine
             mesh.material.textureWidth = 0;
             mesh.material.textureHeight = 0;
             mesh.material.textureChannels = 0;
-            mesh.material.texturePixels.clear();
+            mesh.material.texturePixels.reset();
             mesh.textureResource.reset();
             mesh.textureResourceApplied = false;
             mesh.textureLoadFailedLogged = false;
-            ResetDrawable(mesh);
+            mesh.InvalidateDrawable();
         }
 
         void SetShaderPath(MeshRendererComponent& mesh, const std::wstring& shaderPath) const
@@ -278,17 +289,7 @@ namespace UwU_Engine
             mesh.shaderResource.reset();
             mesh.shaderResourceApplied = false;
             mesh.shaderLoadFailedLogged = false;
-            ResetDrawable(mesh);
-        }
-
-        void ResetDrawable(MeshRendererComponent& mesh) const
-        {
-            if (!mesh.drawable)
-                return;
-
-            mesh.drawable->Shutdown();
-            mesh.drawable.reset();
-            mesh.initFailedLogged = false;
+            mesh.InvalidateDrawable();
         }
 
         std::string NarrowPath(const std::wstring& value) const
