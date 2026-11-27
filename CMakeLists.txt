@@ -41,6 +41,11 @@ endif()
 set(OUTPUT_DIR "${CMAKE_SOURCE_DIR}/bin/$<CONFIG>-${PLATFORM}${UWU_BUILD_SUFFIX}")
 set(INT_DIR "${CMAKE_SOURCE_DIR}/bin-int/$<CONFIG>-${PLATFORM}${UWU_BUILD_SUFFIX}")
 
+set(ENKITS_BUILD_C_INTERFACE OFF)
+set(ENKITS_BUILD_EXAMPLES OFF)
+set(ENKITS_BUILD_SHARED OFF)
+add_subdirectory(ExternalLibs/enkiTS-1.12 EXCLUDE_FROM_ALL)
+
 add_subdirectory(UwU_Engine)
 add_subdirectory(Sandbox)
 

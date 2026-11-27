@@ -3,6 +3,7 @@
 #include "Core.h"
 #include "Window.h"
 #include "GameTimer.h"
+#include "Jobs/JobSystem.h"
 #include "Renderer/IRenderer.h"
 #include "Events/WindowEvents.h"
 #include "Events/KeyboardEvents.h"
@@ -37,9 +38,10 @@ namespace UwU_Engine
 	{
 	public:
 		Application();
-		~Application();
+		virtual ~Application();
 
 		void Run();
+		JobSystem& GetJobSystem() { return m_jobSystem; }
 	protected:
 		virtual bool OnInit() { return true; }
 		virtual void OnUpdate(float /*dt*/) {}
@@ -79,6 +81,7 @@ namespace UwU_Engine
 		std::vector<WindowContext> m_contexts;
 		float m_fixedAccumulator = 0.f;
 		std::unique_ptr<ImGuiLayer> m_imguiLayer;
+		JobSystem m_jobSystem;
 
 	};
 

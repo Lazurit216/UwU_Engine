@@ -42,7 +42,7 @@ endforeach()
 
 target_include_directories(UwU_Engine PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_compile_definitions(UwU_Engine PRIVATE UWU_BUILD_DLL UWU_PLATFORM_WINDOWS NOMINMAX)
-target_link_libraries(UwU_Engine PRIVATE shell32)
+target_link_libraries(UwU_Engine PRIVATE shell32 enkiTS)
 
 if(UWU_ENABLE_TRACY)
     target_link_libraries(UwU_Engine PRIVATE Tracy::TracyClient)

@@ -68,6 +68,7 @@ protected:
         InitStateManager(std::make_shared<LoadingState>(makeEditor, std::move(preloadDesc), 0.2f));
 
         UWU_ENGINE_INFO("[Sandbox] OnInit complete - 1 window");
+
         return true;
     }
 

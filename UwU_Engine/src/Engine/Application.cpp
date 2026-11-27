@@ -18,14 +18,18 @@ namespace UwU_Engine
 	void Application::Run()
 	{
 		UWU_ENGINE_INFO("Application is running...");
+		m_jobSystem.Initialize();
+		UWU_ENGINE_INFO("[Jobs] Started {} worker threads", m_jobSystem.WorkerCount());
 		if (!OnInit())
 		{
+			m_jobSystem.Shutdown();
 			UWU_ENGINE_ERROR("OnInit() failed - aborting");
 			return;
 		}
 
 		if (m_contexts.empty())
 		{
+			m_jobSystem.Shutdown();
 			UWU_ENGINE_ERROR("No WindowContexts registered - aborting");
 			return;
 		}
@@ -91,10 +95,13 @@ namespace UwU_Engine
 					TickContext(m_contexts[i], i);
 			}
 
+			m_jobSystem.CollectCompleted();
 			ShowStats();
 			UWU_PROFILE_FRAME();
 		}
 
+		m_jobSystem.Shutdown();
+		UWU_ENGINE_INFO("[Jobs] Stopped");
 		ShutdownImGuiLayer();
 		OnShutdown();
 		UWU_ENGINE_INFO("=== Application shut down ===");
