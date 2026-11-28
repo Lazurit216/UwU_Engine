@@ -1,8 +1,6 @@
 #pragma once
 #include "Engine/Renderer/IDrawable.h"
 #include "Engine/Renderer/DirectX12/DX12MeshGeometry.h"
-#include "Engine/Renderer/DirectX12/DX12Shader.h"
-#include "Engine/Renderer/DirectX12/DX12PipelineState.h"
 
 namespace UwU_Engine
 {
@@ -17,7 +15,7 @@ namespace UwU_Engine
         bool Init(DX12Renderer* renderer, const DrawableDesc& desc);
         bool IsReady() const override { return m_ready; }
 
-        // Uploads the current transform to the GPU CB and records draw commands.
+        // Records the current transform and draw commands.
         // Gets the command list from the stored renderer - no raw DX12 in callers.
         void Draw() override;
 
@@ -27,28 +25,11 @@ namespace UwU_Engine
         const ObjectTransform& GetTransform() const override { return m_transform; }
 
     private:
-        bool CreateRootSignature(ID3D12Device* device);
-        bool BuildShadersAndInputLayout(const DrawableDesc& desc);
-        bool BuildConstantBuffer(ID3D12Device* device);
-        bool BuildPSO(ID3D12Device* device);
-
-    private:
-        DX12Renderer* m_renderer = nullptr; // borrowed, not owned
-
-        Microsoft::WRL::ComPtr<ID3D12RootSignature> m_rootSignature;
-        std::shared_ptr<const DX12Texture>          m_texture;
-
-        Microsoft::WRL::ComPtr<ID3D12Resource>      m_cbResource;
-        void* m_cbMapped = nullptr;
-        D3D12_GPU_VIRTUAL_ADDRESS                   m_cbGPUAddress = 0;
-
+        DX12Renderer* m_renderer = nullptr;
+        Microsoft::WRL::ComPtr<ID3D12PipelineState> m_pipeline;
+        std::shared_ptr<const DX12Texture> m_texture;
         std::shared_ptr<const DX12MeshGeometry> m_geometry;
-        DX12Shader                            m_vs;
-        DX12Shader                            m_ps;
-        DX12PipelineState                     m_pso;
-        std::vector<D3D12_INPUT_ELEMENT_DESC> m_inputLayout;
-        D3D12_PRIMITIVE_TOPOLOGY              m_primitiveTopology = D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST;
-        D3D12_PRIMITIVE_TOPOLOGY_TYPE         m_primitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
+        D3D12_PRIMITIVE_TOPOLOGY m_primitiveTopology = D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST;
 
         ObjectTransform m_transform;
         bool            m_ready = false;

@@ -9,48 +9,26 @@ using namespace DirectX;
 
 namespace UwU_Engine
 {
-    static std::string NarrowAscii(const std::wstring& value)
-    {
-        std::string result;
-        result.reserve(value.size());
-        for (wchar_t ch : value)
-            result.push_back(ch >= 0 && ch <= 0x7f ? static_cast<char>(ch) : '?');
-        return result;
-    }
-
     bool DX12Triangle::Init(DX12Renderer* renderer, const DrawableDesc& desc)
     {
-        UWU_ENGINE_INFO("[DX12Triangle] Init called - compiling shaders from: {}",
-            NarrowAscii(desc.material.shaderPath));
-
         if (!renderer || !renderer->IsReady())
         {
             UWU_ENGINE_ERROR("[DX12Triangle] Renderer is null or not ready");
             return false;
         }
         m_renderer = renderer;
-        ID3D12Device* device = renderer->GetDevice();
-        if (desc.mesh.primitive == PrimitiveType::Line)
-        {
-            m_primitiveTopology = D3D_PRIMITIVE_TOPOLOGY_LINELIST;
-            m_primitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_LINE;
-        }
-        else
-        {
-            m_primitiveTopology = D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST;
-            m_primitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
-        }
-
-        if (!CreateRootSignature(device)) { UWU_ENGINE_ERROR("[DX12Triangle] Root signature failed");  return false; }
-        if (!BuildShadersAndInputLayout(desc)) { UWU_ENGINE_ERROR("[DX12Triangle] Shaders/layout failed");  return false; }
+        const bool lines = desc.mesh.primitive == PrimitiveType::Line;
+        m_primitiveTopology = lines ? D3D_PRIMITIVE_TOPOLOGY_LINELIST : D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST;
+        m_pipeline = renderer->AcquirePipeline(desc.material,
+            lines ? D3D12_PRIMITIVE_TOPOLOGY_TYPE_LINE : D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE);
+        if (!m_pipeline)
+            return false;
         m_geometry = renderer->AcquireGeometry(desc.mesh);
         if (!m_geometry)
         {
             UWU_ENGINE_ERROR("[DX12Triangle] Geometry failed");
             return false;
         }
-        if (!BuildConstantBuffer(device)) { UWU_ENGINE_ERROR("[DX12Triangle] Constant buffer failed");  return false; }
-        if (!BuildPSO(device)) { UWU_ENGINE_ERROR("[DX12Triangle] PSO failed");               return false; }
         m_texture = renderer->AcquireTexture(desc.material);
         if (!m_texture)
         {
@@ -59,7 +37,6 @@ namespace UwU_Engine
         }
 
         m_ready = true;
-        UWU_ENGINE_INFO("[DX12Triangle] Initialized");
         return true;
     }
 
@@ -70,13 +47,6 @@ namespace UwU_Engine
             UWU_ENGINE_ERROR("[DX12Triangle] Renderer doesn't exist or app don't ready");
             return;
         }
-        static int calls = 0;
-        if (calls++ < 3)
-            UWU_ENGINE_INFO("[DX12Triangle] Draw() call #{} - renderer={} cmdList={}",
-                calls,
-                m_renderer ? "OK" : "NULL",
-                m_renderer->GetCommandList() ? "OK" : "NULL");
-        
         const float scaleX = m_transform.scale * m_transform.scaleX;
         const float scaleY = m_transform.scale * m_transform.scaleY;
         const float scaleZ = m_transform.scale * m_transform.scaleZ;
@@ -106,16 +76,14 @@ namespace UwU_Engine
             finalTransform = world * XMMatrixOrthographicLH(2.0f * aspect, 2.0f, 0.0f, 1.0f);
         }
 
-        memcpy(m_cbMapped, &finalTransform, sizeof(XMMATRIX));
-
         // Fetch the live command list from the renderer
         ID3D12GraphicsCommandList* cmd = m_renderer->GetCommandList();
 
-        cmd->SetPipelineState(m_pso.PSO.Get());
-        cmd->SetGraphicsRootSignature(m_rootSignature.Get());
+        cmd->SetPipelineState(m_pipeline.Get());
+        cmd->SetGraphicsRootSignature(m_renderer->m_rootSignature.Get());
         ID3D12DescriptorHeap* descriptorHeaps[] = { m_texture->srvHeap.Get() };
         cmd->SetDescriptorHeaps(1, descriptorHeaps);
-        cmd->SetGraphicsRootConstantBufferView(0, m_cbGPUAddress);
+        cmd->SetGraphicsRoot32BitConstants(0, 16, &finalTransform, 0);
         cmd->SetGraphicsRootDescriptorTable(1, m_texture->srvHeap->GetGPUDescriptorHandleForHeapStart());
         cmd->IASetPrimitiveTopology(m_primitiveTopology);
         const auto& vertexBufferView = m_geometry->GetVertexBufferView();
@@ -127,97 +95,10 @@ namespace UwU_Engine
 
     void DX12Triangle::Shutdown()
     {
-        if (m_cbMapped) { m_cbResource->Unmap(0, nullptr); m_cbMapped = nullptr; }
-        m_cbResource.Reset();
+        m_pipeline.Reset();
         m_geometry.reset();
         m_texture.reset();
-        m_rootSignature.Reset();
         m_renderer = nullptr;
         m_ready = false;
-        UWU_ENGINE_INFO("[DX12Triangle] Shutdown");
-    }
-
-    bool DX12Triangle::CreateRootSignature(ID3D12Device* device)
-    {
-        CD3DX12_DESCRIPTOR_RANGE textureTable;
-        textureTable.Init(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 0);
-
-        CD3DX12_ROOT_PARAMETER params[2];
-        params[0].InitAsConstantBufferView(0, 0, D3D12_SHADER_VISIBILITY_VERTEX);
-        params[1].InitAsDescriptorTable(1, &textureTable, D3D12_SHADER_VISIBILITY_PIXEL);
-
-        CD3DX12_STATIC_SAMPLER_DESC sampler(
-            0,
-            D3D12_FILTER_MIN_MAG_MIP_LINEAR,
-            D3D12_TEXTURE_ADDRESS_MODE_WRAP,
-            D3D12_TEXTURE_ADDRESS_MODE_WRAP,
-            D3D12_TEXTURE_ADDRESS_MODE_WRAP);
-
-        CD3DX12_ROOT_SIGNATURE_DESC desc(2, params, 1, &sampler,
-            D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT);
-
-        ComPtr<ID3DBlob> serialized, errors;
-        HRESULT hr = D3D12SerializeRootSignature(
-            &desc, D3D_ROOT_SIGNATURE_VERSION_1, &serialized, &errors);
-
-        if (FAILED(hr))
-        {
-            if (errors) UWU_ENGINE_ERROR("[DX12Triangle] Root sig: {}",
-                (char*)errors->GetBufferPointer());
-            return false;
-        }
-        hr = device->CreateRootSignature(0, serialized->GetBufferPointer(),
-            serialized->GetBufferSize(), IID_PPV_ARGS(&m_rootSignature));
-        if (FAILED(hr)) { UWU_ENGINE_ERROR("[DX12Triangle] CreateRootSignature failed"); return false; }
-        return true;
-    }
-
-    bool DX12Triangle::BuildShadersAndInputLayout(const DrawableDesc& desc)
-    {
-        UWU_PROFILE_ZONE("DX12 compile drawable shaders");
-        if (!desc.material.shaderSourceCode.empty())
-        {
-            if (!m_vs.CompileFromString(
-                desc.material.shaderSourceCode,
-                desc.material.vertexEntry,
-                desc.material.vertexProfile)) return false;
-
-            if (!m_ps.CompileFromString(
-                desc.material.shaderSourceCode,
-                desc.material.pixelEntry,
-                desc.material.pixelProfile)) return false;
-        }
-        else
-        {
-            if (!m_vs.CompileFromFile(desc.material.shaderPath, "VS", "vs_5_0")) return false;
-            if (!m_ps.CompileFromFile(desc.material.shaderPath, "PS", "ps_5_0")) return false;
-        }
-
-        m_inputLayout = DX12MeshGeometry::GetInputLayout();
-        return true;
-    }
-
-    bool DX12Triangle::BuildConstantBuffer(ID3D12Device* device)
-    {
-        const UINT cbSize = (sizeof(XMMATRIX) + 255) & ~255;
-        auto hp = CD3DX12_HEAP_PROPERTIES(D3D12_HEAP_TYPE_UPLOAD);
-        auto bd = CD3DX12_RESOURCE_DESC::Buffer(cbSize);
-        if (FAILED(device->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &bd,
-            D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(&m_cbResource))))
-            return false;
-
-        if (FAILED(m_cbResource->Map(0, nullptr, &m_cbMapped)))
-            return false;
-        m_cbGPUAddress = m_cbResource->GetGPUVirtualAddress();
-
-        XMMATRIX identity = XMMatrixIdentity();
-        memcpy(m_cbMapped, &identity, sizeof(XMMATRIX));
-        return true;
-    }
-
-    bool DX12Triangle::BuildPSO(ID3D12Device* device)
-    {
-        UWU_PROFILE_ZONE("DX12 create drawable PSO");
-        return m_pso.Build(device, m_rootSignature.Get(), m_vs, m_ps, m_inputLayout, m_primitiveTopologyType);
     }
 }

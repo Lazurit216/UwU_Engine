@@ -253,8 +253,8 @@ namespace UwU_Engine
             return;
         }
 
-        const bool sceneDrawableAttempted = m_renderSystem.Render(m_world, ctx.renderer);
-        m_physicsDebugRenderSystem.Render(m_world, ctx.renderer, !sceneDrawableAttempted);
+        if (m_renderSystem.Render(m_world, ctx.renderer))
+            m_physicsDebugRenderSystem.Render(m_world, ctx.renderer);
 
         if (ImGui::GetCurrentContext() && (m_pendingScene || m_renderSystem.IsLoadingResources()))
         {

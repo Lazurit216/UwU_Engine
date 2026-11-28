@@ -10,9 +10,6 @@
 #include "Engine/Renderer/IRenderer.h"
 #include "Engine/Profiling.h"
 
-#include <chrono>
-#include <deque>
-
 namespace UwU_Engine
 {
     class UWU_API RenderSystem final : public ISystem
@@ -62,11 +59,12 @@ namespace UwU_Engine
                 m_spatialGrid.Clear();
             }
 
+            int64_t created = 0;
             {
                 UWU_PROFILE_ZONE("Scene resource binding");
                 m_hasPendingResources = false;
                 world.ForEach<TransformComponent, MeshRendererComponent>(
-                    [this, useSpatialCulling, &visibleEntities](EntityId entity, TransformComponent&, MeshRendererComponent& mesh)
+                    [this, &world, renderer, &created, useSpatialCulling, &visibleEntities](EntityId entity, TransformComponent&, MeshRendererComponent& mesh)
                     {
                         if (useSpatialCulling && !visibleEntities.contains(entity))
                             return;
@@ -74,12 +72,15 @@ namespace UwU_Engine
                         const bool ready = m_resourceBinder.Update(entity, mesh);
                         m_hasPendingResources |= RenderResourceBinder::HasPendingResources(mesh);
                         if (ready && mesh.drawableDirty && !mesh.initFailedLogged
-                            && m_queuedDrawables.insert(entity).second)
-                            m_drawableQueue.push_back(entity);
+                            && FinalizeDrawable(world, entity, mesh, *renderer))
+                            ++created;
                     });
             }
 
-            const bool creationAttempted = PumpDrawableQueue(world, *renderer);
+            // Publish the first scene frame once all visible dependencies have settled.
+            if (m_waitingForFirstFrame && m_hasPendingResources)
+                return false;
+            m_waitingForFirstFrame = false;
 
             int64_t drawCalls = 0;
             {
@@ -104,18 +105,19 @@ namespace UwU_Engine
                     });
             }
             UWU_PROFILE_PLOT("Scene mesh draw calls per frame", drawCalls);
-            return creationAttempted;
+            if (created)
+                UWU_ENGINE_INFO("[RenderSystem] Prepared {} drawables, submitted {} mesh draws this frame", created, drawCalls);
+            return true;
         }
 
         bool IsLoadingResources() const
         {
-            return m_hasPendingResources || !m_drawableQueue.empty();
+            return m_hasPendingResources;
         }
 
         void Shutdown(World& world)
         {
-            m_drawableQueue.clear();
-            m_queuedDrawables.clear();
+            m_waitingForFirstFrame = true;
             m_spatialGrid.Clear();
             m_hasPendingResources = false;
             world.ForEach<MeshRendererComponent>(
@@ -131,53 +133,25 @@ namespace UwU_Engine
         }
 
     private:
-        bool PumpDrawableQueue(World& world, IRenderer& renderer)
-        {
-            UWU_PROFILE_ZONE("GPU resource pump");
-            constexpr auto timeBudget = std::chrono::milliseconds(2);
-            const auto start = std::chrono::steady_clock::now();
-            int64_t started = 0;
-            while (!m_drawableQueue.empty() && started < 1
-                && std::chrono::steady_clock::now() - start < timeBudget)
-            {
-                const EntityId entity = m_drawableQueue.front();
-                m_drawableQueue.pop_front();
-                m_queuedDrawables.erase(entity);
-
-                auto* mesh = world.GetComponent<MeshRendererComponent>(entity);
-                if (!mesh || !world.HasComponent<TransformComponent>(entity)
-                    || !mesh->drawableDirty || mesh->initFailedLogged
-                    || !RenderResourceBinder::CanFinalize(*mesh))
-                    continue;
-
-                FinalizeDrawable(world, entity, *mesh, renderer);
-                ++started;
-            }
-            UWU_PROFILE_PLOT("GPU drawables queued", static_cast<int64_t>(m_drawableQueue.size()));
-            UWU_PROFILE_PLOT("Scene drawable attempts per frame", started);
-            return started != 0;
-        }
-
-        void FinalizeDrawable(World& world, EntityId entity, MeshRendererComponent& mesh, IRenderer& renderer)
+        bool FinalizeDrawable(World& world, EntityId entity, MeshRendererComponent& mesh, IRenderer& renderer)
         {
             UWU_PROFILE_ZONE("GPU resource finalize");
             const DrawableDesc desc{ mesh.mesh, mesh.material };
             auto drawable = renderer.CreateDrawable(desc);
-            const TagComponent* tag = world.GetComponent<TagComponent>(entity);
             if (!drawable)
             {
+                const auto* tag = world.GetComponent<TagComponent>(entity);
                 UWU_ENGINE_ERROR("[RenderSystem] Failed to create drawable for entity {} ({})",
                     entity, tag ? tag->name : "untagged");
                 mesh.initFailedLogged = true;
-                return;
+                return false;
             }
 
             if (mesh.drawable)
                 mesh.drawable->Shutdown();
             mesh.drawable = std::move(drawable);
             mesh.drawableDirty = false;
-            UWU_ENGINE_INFO("[RenderSystem] Drawable created for entity {} ({})",
-                entity, tag ? tag->name : "untagged");
+            return true;
         }
 
         ObjectTransform ToObjectTransform(World& world, EntityId entity, const TransformComponent& transform) const
@@ -265,8 +239,7 @@ namespace UwU_Engine
 
         RenderResourceBinder m_resourceBinder;
         SpatialGrid m_spatialGrid{ 1.0f };
-        std::deque<EntityId> m_drawableQueue;
-        std::unordered_set<EntityId> m_queuedDrawables;
+        bool m_waitingForFirstFrame = true;
         bool m_hasPendingResources = false;
         bool m_spatialCullingEnabled = true;
     };

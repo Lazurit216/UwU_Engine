@@ -5,6 +5,9 @@
 #include "Engine/Renderer/DirectX12/DX12TextureCache.h"
 #include "Engine/Core.h"
 
+#include <map>
+#include <tuple>
+
 
 #pragma comment(lib, "d3d12.lib")
 #pragma comment(lib, "dxgi.lib")
@@ -65,6 +68,9 @@ namespace UwU_Engine
         std::shared_ptr<const DX12MeshGeometry> AcquireGeometry(const MeshData& mesh);
         std::shared_ptr<const DX12Texture> AcquireTexture(const MaterialDesc& material);
 
+        bool CreateDrawableRootSignature();
+        ComPtr<ID3D12PipelineState> AcquirePipeline(const MaterialDesc& material, D3D12_PRIMITIVE_TOPOLOGY_TYPE topology);
+
         //Init helpers
         bool InitSwapChainAndResources(HWND hwnd, bool vsync);
         bool CreateDebugLayer();
@@ -121,6 +127,10 @@ namespace UwU_Engine
 
         uint32_t                            m_backBufferIndex = 0;
         bool                                m_recordingFrame = false;
+        ComPtr<ID3D12RootSignature> m_rootSignature;
+        using PipelineKey = std::tuple<std::string, std::string, std::string, std::string,
+            std::string, D3D12_PRIMITIVE_TOPOLOGY_TYPE>;
+        std::map<PipelineKey, ComPtr<ID3D12PipelineState>, std::less<>> m_pipelines;
         DX12GeometryCache                   m_geometryCache;
         DX12TextureCache                    m_textureCache;
     };

@@ -17,7 +17,7 @@ namespace UwU_Engine
         }
     }
 
-    void PhysicsDebugRenderSystem::Render(World& world, IRenderer* renderer, bool canCreateDrawable)
+    void PhysicsDebugRenderSystem::Render(World& world, IRenderer* renderer)
     {
         if (!m_visible || !renderer || !renderer->IsReady())
             return;
@@ -26,18 +26,18 @@ namespace UwU_Engine
         if (!m_shader)
             m_shader = ResourceManager::Instance().LoadAsync<ShaderAsset>(std::filesystem::path(m_shaderPath).string());
 
-        canCreateDrawable = canCreateDrawable && m_shader && m_shader->IsLoaded();
+        const bool shaderReady = m_shader && m_shader->IsLoaded();
 
         const CameraViewData camera = BuildCameraView(world, renderer);
         std::unordered_set<EntityId> aliveDebugEntities;
 
         world.ForEach<TransformComponent, ColliderComponent>(
-            [this, renderer, &world, &camera, &aliveDebugEntities, &canCreateDrawable](EntityId entity, TransformComponent& transform, ColliderComponent& collider)
+            [this, renderer, &world, &camera, &aliveDebugEntities, shaderReady](EntityId entity, TransformComponent& transform, ColliderComponent& collider)
             {
                 aliveDebugEntities.insert(entity);
                 const TransformComponent worldTransform = BuildWorldTransform(world, entity, transform);
 
-                if (!EnsureDrawable(entity, worldTransform, collider, *renderer, canCreateDrawable))
+                if (!EnsureDrawable(entity, worldTransform, collider, *renderer, shaderReady))
                     return;
 
                 auto it = m_drawables.find(entity);
@@ -77,7 +77,7 @@ namespace UwU_Engine
         const TransformComponent& transform,
         const ColliderComponent& collider,
         IRenderer& renderer,
-        bool& canCreateDrawable)
+        bool shaderReady)
     {
         const Vector3 scaledHalfExtents{
             collider.halfExtents.x * std::abs(transform.scaleX),
@@ -102,10 +102,9 @@ namespace UwU_Engine
 
         const bool previousReady = it != m_drawables.end() && it->second.drawable
             && it->second.drawable->IsReady();
-        if (!canCreateDrawable)
+        if (!shaderReady)
             return previousReady;
 
-        canCreateDrawable = false;
         UWU_PROFILE_ZONE("GPU debug drawable finalize");
         const Color4 color = collider.isTrigger
             ? Color4{ 1.0f, 0.65f, 0.10f, 1.0f }

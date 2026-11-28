@@ -16,7 +16,7 @@ namespace UwU_Engine
         void ToggleVisible() { m_visible = !m_visible; }
 
         void SetShaderPath(std::wstring shaderPath);
-        void Render(World& world, IRenderer* renderer, bool canCreateDrawable);
+        void Render(World& world, IRenderer* renderer);
         void Shutdown();
 
     private:
@@ -33,7 +33,7 @@ namespace UwU_Engine
             const TransformComponent& transform,
             const ColliderComponent& collider,
             IRenderer& renderer,
-            bool& canCreateDrawable);
+            bool shaderReady);
 
         ObjectTransform BuildTransform(
             const TransformComponent& transform,

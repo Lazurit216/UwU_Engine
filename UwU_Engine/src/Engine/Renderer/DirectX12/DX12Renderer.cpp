@@ -2,6 +2,7 @@
 #include "uwupch.h"
 #include "DX12Renderer.h"
 #include "d3dx12.h"
+#include "DX12PipelineState.h"
 #include "Engine/Assets/DX12Apps/DX12Triangle.h"
 #include "Engine/Renderer/IDrawable.h"
 #include "Engine/Profiling.h"
@@ -83,6 +84,7 @@ namespace UwU_Engine
 
     bool DX12Renderer::InitSwapChainAndResources(HWND hwnd, bool vsync)
     {
+        if (!CreateDrawableRootSignature()) return false;
         if (!CreateCommandObjects())     return false;
         if (!CreateSwapChain(hwnd))      return false;
         if (!CreateRTVHeap())            return false;
@@ -111,6 +113,8 @@ namespace UwU_Engine
         m_dsvHeap.Reset();
         m_swapChain.Reset();
         m_commandList.Reset();
+        m_pipelines.clear();
+        m_rootSignature.Reset();
         m_geometryCache.Clear();
         m_textureCache.Clear();
         m_commandAllocator.Reset();
@@ -231,6 +235,77 @@ namespace UwU_Engine
         m_geometryCache.CollectAfterCompletedFrame();
         m_textureCache.CollectAfterCompletedFrame();
         m_backBufferIndex = m_swapChain->GetCurrentBackBufferIndex();
+    }
+
+    bool DX12Renderer::CreateDrawableRootSignature()
+    {
+        CD3DX12_DESCRIPTOR_RANGE textureTable;
+        textureTable.Init(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 0);
+
+        CD3DX12_ROOT_PARAMETER params[2];
+        params[0].InitAsConstants(16, 0, 0, D3D12_SHADER_VISIBILITY_VERTEX);
+        params[1].InitAsDescriptorTable(1, &textureTable, D3D12_SHADER_VISIBILITY_PIXEL);
+
+        CD3DX12_STATIC_SAMPLER_DESC sampler(
+            0,
+            D3D12_FILTER_MIN_MAG_MIP_LINEAR,
+            D3D12_TEXTURE_ADDRESS_MODE_WRAP,
+            D3D12_TEXTURE_ADDRESS_MODE_WRAP,
+            D3D12_TEXTURE_ADDRESS_MODE_WRAP);
+
+        CD3DX12_ROOT_SIGNATURE_DESC desc(2, params, 1, &sampler,
+            D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT);
+
+        ComPtr<ID3DBlob> serialized, errors;
+        HRESULT hr = D3D12SerializeRootSignature(
+            &desc, D3D_ROOT_SIGNATURE_VERSION_1, &serialized, &errors);
+
+        if (FAILED(hr))
+        {
+            if (errors) UWU_ENGINE_ERROR("[DX12] Root sig: {}",
+                (char*)errors->GetBufferPointer());
+            return false;
+        }
+        hr = m_device->CreateRootSignature(0, serialized->GetBufferPointer(),
+            serialized->GetBufferSize(), IID_PPV_ARGS(&m_rootSignature));
+        if (FAILED(hr)) { UWU_ENGINE_ERROR("[DX12] CreateRootSignature failed"); return false; }
+        return true;
+    }
+
+    ComPtr<ID3D12PipelineState> DX12Renderer::AcquirePipeline(
+        const MaterialDesc& material, D3D12_PRIMITIVE_TOPOLOGY_TYPE topology)
+    {
+        // Compare the actual shader inputs. Materials with different textures can share a PSO.
+        const auto key = std::tie(material.shaderSourceCode, material.vertexEntry, material.vertexProfile,
+            material.pixelEntry, material.pixelProfile, topology);
+        const bool fromSource = !material.shaderSourceCode.empty();
+        if (fromSource)
+        {
+            const auto cached = m_pipelines.find(key);
+            if (cached != m_pipelines.end())
+                return cached->second;
+        }
+
+        UWU_PROFILE_ZONE("DX12 build drawable pipeline");
+        DX12Shader vs, ps;
+        if (fromSource)
+        {
+            if (!vs.CompileFromString(material.shaderSourceCode, material.vertexEntry, material.vertexProfile)
+                || !ps.CompileFromString(material.shaderSourceCode, material.pixelEntry, material.pixelProfile))
+                return nullptr;
+        }
+        else if (!vs.CompileFromFile(material.shaderPath, material.vertexEntry, material.vertexProfile)
+            || !ps.CompileFromFile(material.shaderPath, material.pixelEntry, material.pixelProfile))
+            return nullptr;
+
+        DX12PipelineState pipeline;
+        if (!pipeline.Build(m_device.Get(), m_rootSignature.Get(), vs, ps,
+            DX12MeshGeometry::GetInputLayout(), topology))
+            return nullptr;
+
+        if (fromSource)
+            m_pipelines.emplace(key, pipeline.PSO);
+        return pipeline.PSO;
     }
 
     std::shared_ptr<const DX12MeshGeometry> DX12Renderer::AcquireGeometry(const MeshData& mesh)

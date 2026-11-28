@@ -59,8 +59,6 @@ namespace UwU_Engine
                 mesh.InvalidateDrawable();
                 mesh.materialResourceApplied = true;
                 mesh.materialLoadFailedLogged = false;
-                UWU_ENGINE_INFO("[RenderResourceBinder] Entity {} uses material resource '{}'",
-                    entity, mesh.materialResourcePath);
                 return;
             }
 
@@ -91,8 +89,6 @@ namespace UwU_Engine
                 mesh.placeholderMeshApplied = false;
                 mesh.meshLoadFailedLogged = false;
                 mesh.InvalidateDrawable();
-                UWU_ENGINE_INFO("[RenderResourceBinder] Entity {} uses mesh resource '{}'",
-                    entity, mesh.meshResourcePath);
                 return;
             }
 
@@ -126,8 +122,6 @@ namespace UwU_Engine
                 mesh.textureResourceApplied = true;
                 mesh.textureLoadFailedLogged = false;
                 mesh.InvalidateDrawable();
-                UWU_ENGINE_INFO("[RenderResourceBinder] Entity {} uses texture resource '{}'",
-                    entity, mesh.material.texturePath);
                 return;
             }
 
@@ -163,8 +157,6 @@ namespace UwU_Engine
                 mesh.shaderResourceApplied = true;
                 mesh.shaderLoadFailedLogged = false;
                 mesh.InvalidateDrawable();
-                UWU_ENGINE_INFO("[RenderResourceBinder] Entity {} uses shader resource '{}'",
-                    entity, shaderPath);
                 return;
             }
 
@@ -233,8 +225,6 @@ namespace UwU_Engine
             if (mesh.material.texturePath.empty() && asset.material.hasDiffuseTexture)
             {
                 SetTexturePath(mesh, asset.material.diffuseTexturePath);
-                UWU_ENGINE_INFO("[RenderResourceBinder] Using mesh material texture '{}'",
-                    mesh.material.texturePath);
             }
 
             ApplyMaterialColor(mesh.mesh, GetEffectiveColor(mesh.material.baseColor, asset.material));
