@@ -2,6 +2,8 @@
 #include "DX12MeshGeometry.h"
 #include "d3dx12.h"
 
+#include <cstddef>
+
 namespace UwU_Engine
 {
     namespace
@@ -55,32 +57,8 @@ namespace UwU_Engine
             return false;
         }
 
-        std::vector<Vertex> vertices(meshData.vertices.size());
-        for (size_t i = 0; i < vertices.size(); ++i)
-        {
-            vertices[i].Position = {
-                meshData.vertices[i].position[0],
-                meshData.vertices[i].position[1],
-                meshData.vertices[i].position[2]
-            };
-            vertices[i].Normal = {
-                meshData.vertices[i].normal[0],
-                meshData.vertices[i].normal[1],
-                meshData.vertices[i].normal[2]
-            };
-            vertices[i].Color = {
-                meshData.vertices[i].color[0],
-                meshData.vertices[i].color[1],
-                meshData.vertices[i].color[2]
-            };
-            vertices[i].TexCoord = {
-                meshData.vertices[i].uv[0],
-                meshData.vertices[i].uv[1]
-            };
-        }
-
-        const UINT vertexBufferSize = static_cast<UINT>(sizeof(Vertex) * vertices.size());
-        if (!CreateUploadBuffer(device, vertices.data(), vertexBufferSize, m_vertexBuffer))
+        const UINT vertexBufferSize = static_cast<UINT>(sizeof(Vertex) * meshData.vertices.size());
+        if (!CreateUploadBuffer(device, meshData.vertices.data(), vertexBufferSize, m_vertexBuffer))
         {
             UWU_ENGINE_ERROR("[DX12MeshGeometry] Failed to create vertex buffer");
             return false;
@@ -103,17 +81,17 @@ namespace UwU_Engine
         m_indexCount = static_cast<UINT>(meshData.indices.size());
 
         UWU_ENGINE_INFO("[DX12MeshGeometry] Created geometry: {} vertices, {} indices",
-            vertices.size(), m_indexCount);
+            meshData.vertices.size(), m_indexCount);
         return true;
     }
 
     std::vector<D3D12_INPUT_ELEMENT_DESC> DX12MeshGeometry::GetInputLayout()
     {
         return {
-            { "POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0,  0, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 },
-            { "NORMAL",   0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 12, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 },
-            { "COLOR",    0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 24, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 },
-            { "TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT,    0, 36, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 },
+            { "POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, offsetof(Vertex, position), D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 },
+            { "NORMAL",   0, DXGI_FORMAT_R32G32B32_FLOAT, 0, offsetof(Vertex, normal), D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 },
+            { "COLOR",    0, DXGI_FORMAT_R32G32B32_FLOAT, 0, offsetof(Vertex, color), D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 },
+            { "TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT,    0, offsetof(Vertex, uv), D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 },
         };
     }
 }

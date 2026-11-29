@@ -41,6 +41,9 @@ namespace UwU_Engine
         uint32_t GetHeight() const override { return m_height; }
         bool     IsReady()   const override { return m_ready; }
 
+        bool IsVSyncEnabled() const override { return m_vsync; }
+        void SetVSyncEnabled(bool enabled) override { m_vsync = enabled; }
+
         void SetClearColor(float r, float g, float b, float a = 1.0f) override
         {
             m_clearColor.f[0] = r;
@@ -72,7 +75,7 @@ namespace UwU_Engine
         ComPtr<ID3D12PipelineState> AcquirePipeline(const MaterialDesc& material, D3D12_PRIMITIVE_TOPOLOGY_TYPE topology);
 
         //Init helpers
-        bool InitSwapChainAndResources(HWND hwnd, bool vsync);
+        bool InitSwapChainAndResources(HWND hwnd);
         bool CreateDebugLayer();
         bool CreateFactory();
         bool CreateDevice();
@@ -99,7 +102,6 @@ namespace UwU_Engine
         uint32_t                m_height = 0;
         bool                    m_ready = false;
         bool                    m_vsync = true;
-        bool                    m_ownsDevice = false;
         DirectX::XMVECTORF32 m_clearColor = { DirectX::Colors::Black };// { 0.1f, 0.1f, 0.15f, 1.0f };
 
         DXGI_FORMAT m_backBufferFormat = DXGI_FORMAT_R8G8B8A8_UNORM;

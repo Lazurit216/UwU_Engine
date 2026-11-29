@@ -96,6 +96,13 @@ namespace UwU_Engine
             return m_alive.find(entity) != m_alive.end();
         }
 
+        template<typename T>
+        size_t ComponentCount() const
+        {
+            const auto* storage = GetStorage<T>();
+            return storage ? storage->All().size() : 0;
+        }
+
         size_t EntityCount() const
         {
             return m_alive.size();
@@ -157,19 +164,23 @@ namespace UwU_Engine
             auto* firstStorage = GetStorage<First>();
             if (!firstStorage) return;
 
-            for (auto& [entity, first] : firstStorage->All())
+            auto visit = [&](auto*... storages)
             {
-                if (!IsAlive(entity)) continue;
-                if constexpr (sizeof...(Rest) == 0)
+                if ((!storages || ...))
+                    return;
+                for (auto& [entity, first] : firstStorage->All())
                 {
-                    func(entity, first);
+                    if (!IsAlive(entity))
+                        continue;
+                    auto invokeIfPresent = [&](auto*... components)
+                    {
+                        if ((components && ...))
+                            func(entity, first, *components...);
+                    };
+                    invokeIfPresent(storages->Get(entity)...);
                 }
-                else
-                {
-                    if ((HasComponent<Rest>(entity) && ...))
-                        func(entity, first, *GetComponent<Rest>(entity)...);
-                }
-            }
+            };
+            visit(GetStorage<Rest>()...);
         }
 
     private:

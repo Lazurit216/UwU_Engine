@@ -2,6 +2,7 @@
 #include "ResourceManager.h"
 
 #include "Engine/ECS/SceneSerializer.h"
+#include "Engine/Profiling.h"
 
 #include "Engine/Resources/MaterialLoader.h"
 #include "Engine/Resources/MeshLoader.h"
@@ -16,105 +17,121 @@ namespace UwU_Engine
         return manager;
     }
 
+    template<typename T>
+    std::shared_ptr<Resource<T>> ResourceManager::LoadCached(const std::string& path, Cache<T>& cache,
+        bool (*loader)(const std::string&, T&, std::string&), const char* typeName, LoadMode mode, bool refresh)
+    {
+        if (path.empty())
+            return nullptr;
+
+        const std::string normalized = std::filesystem::path(path).lexically_normal().string();
+        std::unique_lock lock(m_cacheMutex);
+        const auto found = cache.find(normalized);
+        std::shared_ptr<Resource<T>> resource;
+        if (found != cache.end() && !refresh)
+        {
+            resource = found->second;
+            if (mode == LoadMode::Queued)
+                return resource;
+        }
+        else
+        {
+            resource = std::make_shared<Resource<T>>(normalized);
+            resource->MarkLoading();
+            if (mode == LoadMode::Queued && !m_jobs)
+            {
+                resource->MarkFailed("resource loading is stopped");
+                return resource;
+            }
+        }
+
+        // A synchronous caller can claim a queued read, or wait for its running worker.
+        // Both callers share the result, including failures.
+        auto read = [resource, loader, typeName]
+        {
+            std::call_once(resource->m_loadOnce, [&]
+            {
+                UWU_PROFILE_ZONE("Resource load");
+                const auto& path = resource->GetPath();
+                std::string error;
+                try
+                {
+                    T data;
+                    if (loader(path, data, error))
+                    {
+                        resource->SetDataLoaded(std::move(data), std::filesystem::last_write_time(path));
+                        UWU_ENGINE_INFO("[ResourceManager] Loaded {} '{}'", typeName, path);
+                        return;
+                    }
+                }
+                catch (const std::exception& ex)
+                {
+                    error = ex.what();
+                }
+                catch (...)
+                {
+                    error = "unknown loader exception";
+                }
+                resource->MarkFailed(error);
+                UWU_ENGINE_WARN("[ResourceManager] {} '{}' failed: {}", typeName, path, error);
+            });
+        };
+
+        if (mode == LoadMode::Queued)
+            m_pendingLoads.push_back({ resource, std::move(read) });
+
+        if (found == cache.end() || refresh)
+            cache.insert_or_assign(normalized, resource);
+        lock.unlock();
+
+        if (mode == LoadMode::Immediate)
+            read();
+        return resource;
+    }
+
     std::shared_ptr<Resource<MeshAsset>> ResourceManager::LoadMesh(const std::string& path)
     {
-        return LoadWithCache<MeshAsset>(
-            path,
-            m_meshCache,
-            [](const std::string& normalizedPath, MeshAsset& out, std::string& error)
-            {
-                return MeshLoader::Load(normalizedPath, out, error);
-            },
-            "mesh");
+        return LoadCached(path, m_meshCache, MeshLoader::Load, "mesh", LoadMode::Immediate);
     }
 
     std::shared_ptr<Resource<TextureAsset>> ResourceManager::LoadTexture(const std::string& path)
     {
-        return LoadWithCache<TextureAsset>(
-            path,
-            m_textureCache,
-            [](const std::string& normalizedPath, TextureAsset& out, std::string& error)
-            {
-                return TextureLoader::Load(normalizedPath, out, error);
-            },
-            "texture");
+        return LoadCached(path, m_textureCache, TextureLoader::Load, "texture", LoadMode::Immediate);
     }
 
     std::shared_ptr<Resource<ShaderAsset>> ResourceManager::LoadShader(const std::string& path)
     {
-        return LoadWithCache<ShaderAsset>(
-            path,
-            m_shaderCache,
-            [](const std::string& normalizedPath, ShaderAsset& out, std::string& error)
-            {
-                return ShaderLoader::Load(normalizedPath, out, error);
-            },
-            "shader");
+        return LoadCached(path, m_shaderCache, ShaderLoader::Load, "shader", LoadMode::Immediate);
     }
 
     std::shared_ptr<Resource<MaterialAsset>> ResourceManager::LoadMaterial(const std::string& path)
     {
-        return LoadWithCache<MaterialAsset>(
-            path,
-            m_materialCache,
-            [](const std::string& normalizedPath, MaterialAsset& out, std::string& error)
-            {
-                return MaterialLoader::Load(normalizedPath, out, error);
-            },
-            "material");
+        return LoadCached(path, m_materialCache, MaterialLoader::Load, "material", LoadMode::Immediate);
     }
 
     std::shared_ptr<Resource<MeshAsset>> ResourceManager::LoadMeshAsync(const std::string& path)
     {
-        return LoadWithCacheAsync<MeshAsset>(
-            path,
-            m_meshCache,
-            [](const std::string& normalizedPath, MeshAsset& out, std::string& error)
-            {
-                return MeshLoader::Load(normalizedPath, out, error);
-            },
-            "mesh");
+        return LoadCached(path, m_meshCache, MeshLoader::Load, "mesh", LoadMode::Queued);
     }
 
     std::shared_ptr<Resource<TextureAsset>> ResourceManager::LoadTextureAsync(const std::string& path)
     {
-        return LoadWithCacheAsync<TextureAsset>(
-            path,
-            m_textureCache,
-            [](const std::string& normalizedPath, TextureAsset& out, std::string& error)
-            {
-                return TextureLoader::Load(normalizedPath, out, error);
-            },
-            "texture");
+        return LoadCached(path, m_textureCache, TextureLoader::Load, "texture", LoadMode::Queued);
     }
 
     std::shared_ptr<Resource<ShaderAsset>> ResourceManager::LoadShaderAsync(const std::string& path)
     {
-        return LoadWithCacheAsync<ShaderAsset>(
-            path,
-            m_shaderCache,
-            [](const std::string& normalizedPath, ShaderAsset& out, std::string& error)
-            {
-                return ShaderLoader::Load(normalizedPath, out, error);
-            },
-            "shader");
+        return LoadCached(path, m_shaderCache, ShaderLoader::Load, "shader", LoadMode::Queued);
     }
 
     std::shared_ptr<Resource<MaterialAsset>> ResourceManager::LoadMaterialAsync(const std::string& path)
     {
-        return LoadWithCacheAsync<MaterialAsset>(
-            path,
-            m_materialCache,
-            [](const std::string& normalizedPath, MaterialAsset& out, std::string& error)
-            {
-                return MaterialLoader::Load(normalizedPath, out, error);
-            },
-            "material");
+        return LoadCached(path, m_materialCache, MaterialLoader::Load, "material", LoadMode::Queued);
     }
 
     std::shared_ptr<Resource<SceneAsset>> ResourceManager::LoadSceneAsync(const std::string& path, bool refresh)
     {
-        return LoadWithCacheAsync(path, m_sceneCache, SceneSerializer::Read, "scene", refresh);
+        return LoadCached(path, m_sceneCache, SceneSerializer::Read, "scene", LoadMode::Queued, refresh);
     }
 
     void ResourceManager::StartAsyncLoads(JobSystem& jobs)
@@ -128,12 +145,9 @@ namespace UwU_Engine
         m_jobs = &jobs;
     }
 
-    void ResourceManager::EnqueueLoad(PendingLoad load)
+    void ResourceManager::FailUnstartedLoad(IResource& resource, const std::string& error)
     {
-        if (m_jobs)
-            m_pendingLoads.push_back(std::move(load));
-        else
-            load.resource->MarkFailed("resource loading is stopped");
+        std::call_once(resource.m_loadOnce, [&] { resource.MarkFailed(error); });
     }
 
     void ResourceManager::PumpAsyncLoads()
@@ -143,18 +157,19 @@ namespace UwU_Engine
             return;
 
         std::erase_if(m_activeLoads, JobSystem::IsComplete);
-        const size_t toSubmit = (std::min)(m_pendingLoads.size(), m_maxActiveLoads - m_activeLoads.size());
-        for (size_t i = 0; i < toSubmit; ++i)
+        while (!m_pendingLoads.empty() && m_activeLoads.size() < m_maxActiveLoads)
         {
             PendingLoad load = std::move(m_pendingLoads.front());
             m_pendingLoads.pop_front();
+            if (!load.resource->IsLoading())
+                continue;
             try
             {
                 m_activeLoads.push_back(m_jobs->Submit(std::move(load.read), JobPriority::Background));
             }
             catch (const std::exception& error)
             {
-                load.resource->MarkFailed(error.what());
+                FailUnstartedLoad(*load.resource, error.what());
                 UWU_ENGINE_ERROR("[ResourceManager] Cannot schedule '{}': {}", load.resource->GetPath(), error.what());
             }
         }
@@ -173,7 +188,7 @@ namespace UwU_Engine
         UWU_ENGINE_INFO("[ResourceManager] Stopping loading: {} queued, {} submitted",
             m_pendingLoads.size(), m_activeLoads.size());
         for (const PendingLoad& load : m_pendingLoads)
-            load.resource->MarkFailed("resource loading stopped during shutdown");
+            FailUnstartedLoad(*load.resource, "resource loading stopped during shutdown");
         m_pendingLoads.clear();
         Clear();
         m_jobs = nullptr;
@@ -200,15 +215,5 @@ namespace UwU_Engine
         m_shaderCache.clear();
         m_materialCache.clear();
         m_sceneCache.clear();
-    }
-
-    std::string ResourceManager::NormalizePath(const std::string& path) const
-    {
-        if (path.empty())
-            return {};
-
-        std::filesystem::path fsPath(path);
-        fsPath = fsPath.lexically_normal();
-        return fsPath.string();
     }
 }

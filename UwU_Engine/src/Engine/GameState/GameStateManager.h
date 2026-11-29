@@ -33,6 +33,7 @@ namespace UwU_Engine
         void Render(const StateContext& ctx);
 
         // True while at least one state is on the stack.
+        unsigned FrameRateLimit() const { return m_stack.empty() ? 0 : m_stack.back()->FrameRateLimit(); }
         bool HasStates() const { return !m_stack.empty(); }
 
         // Name of the currently active state (for debug UI).

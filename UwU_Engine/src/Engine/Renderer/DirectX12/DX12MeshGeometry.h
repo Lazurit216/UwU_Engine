@@ -16,14 +16,6 @@ namespace UwU_Engine
         static std::vector<D3D12_INPUT_ELEMENT_DESC> GetInputLayout();
 
     private:
-        struct Vertex
-        {
-            DirectX::XMFLOAT3 Position;
-            DirectX::XMFLOAT3 Normal;
-            DirectX::XMFLOAT3 Color;
-            DirectX::XMFLOAT2 TexCoord;
-        };
-
         Microsoft::WRL::ComPtr<ID3D12Resource> m_vertexBuffer;
         Microsoft::WRL::ComPtr<ID3D12Resource> m_indexBuffer;
         D3D12_VERTEX_BUFFER_VIEW m_vertexBufferView{};

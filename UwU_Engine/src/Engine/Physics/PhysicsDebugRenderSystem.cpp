@@ -13,7 +13,7 @@ namespace UwU_Engine
         if (shaderPath != m_shaderPath)
         {
             m_shaderPath = std::move(shaderPath);
-            m_shader.reset();
+            Shutdown();
         }
     }
 
@@ -26,85 +26,39 @@ namespace UwU_Engine
         if (!m_shader)
             m_shader = ResourceManager::Instance().LoadAsync<ShaderAsset>(std::filesystem::path(m_shaderPath).string());
 
-        const bool shaderReady = m_shader && m_shader->IsLoaded();
+        if (!m_shader || !m_shader->IsLoaded())
+            return;
 
         const CameraViewData camera = BuildCameraView(world, renderer);
-        std::unordered_set<EntityId> aliveDebugEntities;
-
         world.ForEach<TransformComponent, ColliderComponent>(
-            [this, renderer, &world, &camera, &aliveDebugEntities, shaderReady](EntityId entity, TransformComponent& transform, ColliderComponent& collider)
+            [this, renderer, &world, &camera](EntityId entity, TransformComponent& transform, ColliderComponent& collider)
             {
-                aliveDebugEntities.insert(entity);
+                auto& shape = m_shapes[collider.type == ColliderType::Sphere][collider.isTrigger];
+                if (!shape)
+                    shape = CreateShape(*renderer, collider);
+                if (!shape)
+                    return;
+
                 const TransformComponent worldTransform = BuildWorldTransform(world, entity, transform);
-
-                if (!EnsureDrawable(entity, worldTransform, collider, *renderer, shaderReady))
-                    return;
-
-                auto it = m_drawables.find(entity);
-                if (it == m_drawables.end() || !it->second.drawable || !it->second.drawable->IsReady())
-                    return;
-
-                it->second.drawable->SetTransform(BuildTransform(worldTransform, collider, camera));
-                it->second.drawable->Draw();
+                shape->SetTransform(BuildTransform(worldTransform, collider, camera));
+                shape->Draw();
             });
-
-        for (auto it = m_drawables.begin(); it != m_drawables.end();)
-        {
-            if (aliveDebugEntities.find(it->first) != aliveDebugEntities.end())
-            {
-                ++it;
-                continue;
-            }
-
-            if (it->second.drawable)
-                it->second.drawable->Shutdown();
-            it = m_drawables.erase(it);
-        }
     }
 
     void PhysicsDebugRenderSystem::Shutdown()
     {
-        for (auto& [_, debugDrawable] : m_drawables)
-        {
-            if (debugDrawable.drawable)
-                debugDrawable.drawable->Shutdown();
-        }
-        m_drawables.clear();
+        for (auto& variants : m_shapes)
+            for (auto& shape : variants)
+                if (shape)
+                {
+                    shape->Shutdown();
+                    shape.reset();
+                }
+        m_shader.reset();
     }
 
-    bool PhysicsDebugRenderSystem::EnsureDrawable(
-        EntityId entity,
-        const TransformComponent& transform,
-        const ColliderComponent& collider,
-        IRenderer& renderer,
-        bool shaderReady)
+    std::unique_ptr<IDrawable> PhysicsDebugRenderSystem::CreateShape(IRenderer& renderer, const ColliderComponent& collider) const
     {
-        const Vector3 scaledHalfExtents{
-            collider.halfExtents.x * std::abs(transform.scaleX),
-            collider.halfExtents.y * std::abs(transform.scaleY),
-            collider.halfExtents.z * std::abs(transform.scaleZ)
-        };
-        const float radius = collider.type == ColliderType::Sphere
-            ? PhysicsSystem::ComputeWorldSphereRadius(transform, collider)
-            : 0.0f;
-
-        auto it = m_drawables.find(entity);
-        if (it != m_drawables.end()
-            && it->second.drawable
-            && it->second.type == collider.type
-            && std::abs(it->second.halfExtents.x - scaledHalfExtents.x) < 0.0001f
-            && std::abs(it->second.halfExtents.y - scaledHalfExtents.y) < 0.0001f
-            && std::abs(it->second.halfExtents.z - scaledHalfExtents.z) < 0.0001f
-            && std::abs(it->second.radius - radius) < 0.0001f)
-        {
-            return it->second.drawable->IsReady();
-        }
-
-        const bool previousReady = it != m_drawables.end() && it->second.drawable
-            && it->second.drawable->IsReady();
-        if (!shaderReady)
-            return previousReady;
-
         UWU_PROFILE_ZONE("GPU debug drawable finalize");
         const Color4 color = collider.isTrigger
             ? Color4{ 1.0f, 0.65f, 0.10f, 1.0f }
@@ -113,25 +67,14 @@ namespace UwU_Engine
                 : Color4{ 0.35f, 1.0f, 0.35f, 1.0f };
 
         const MeshData mesh = collider.type == ColliderType::Sphere
-            ? MeshFactory::CreateSphereWire(0.0f, 0.0f, 0.0f, radius, color)
-            : MeshFactory::CreateAabbWire(0.0f, 0.0f, 0.0f, scaledHalfExtents.x, scaledHalfExtents.y, scaledHalfExtents.z, color);
+            ? MeshFactory::CreateSphereWire(0.0f, 0.0f, 0.0f, 1.0f, color)
+            : MeshFactory::CreateAabbWire(0.0f, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f, color);
         MaterialDesc material;
         material.baseColor = color;
         material.shaderPath = m_shaderPath;
-        material.shaderSourceCode = m_shader->GetData().shader.sourceCode;
+        material.shaderSourceCode = m_shader->GetData().sourceCode;
 
-        DebugDrawable debugDrawable;
-        debugDrawable.type = collider.type;
-        debugDrawable.halfExtents = scaledHalfExtents;
-        debugDrawable.radius = radius;
-        debugDrawable.drawable = renderer.CreateDrawable({ mesh, material });
-        if (!debugDrawable.drawable)
-            return previousReady;
-
-        if (previousReady)
-            it->second.drawable->Shutdown();
-        m_drawables[entity] = std::move(debugDrawable);
-        return true;
+        return renderer.CreateDrawable({ mesh, material });
     }
 
     ObjectTransform PhysicsDebugRenderSystem::BuildTransform(
@@ -145,12 +88,13 @@ namespace UwU_Engine
         objectTransform.x = center.x;
         objectTransform.y = center.y;
         objectTransform.z = center.z;
-        objectTransform.scale = 1.0f;
-        objectTransform.scaleX = 1.0f;
-        objectTransform.scaleY = 1.0f;
-        objectTransform.scaleZ = 1.0f;
-        if (collider.type == ColliderType::Box)
+        if (collider.type == ColliderType::Sphere)
+            objectTransform.scale = PhysicsSystem::ComputeWorldSphereRadius(transform, collider);
+        else
         {
+            objectTransform.scaleX = collider.halfExtents.x * std::abs(transform.scaleX);
+            objectTransform.scaleY = collider.halfExtents.y * std::abs(transform.scaleY);
+            objectTransform.scaleZ = collider.halfExtents.z * std::abs(transform.scaleZ);
             objectTransform.rotationX = transform.rotationX;
             objectTransform.rotationY = transform.rotationY;
             objectTransform.rotationZ = transform.rotationZ;

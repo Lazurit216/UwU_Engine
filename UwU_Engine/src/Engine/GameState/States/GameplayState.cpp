@@ -196,7 +196,7 @@ namespace UwU_Engine
                 const float step = spin.degreesPerSecondZ * (pi / 180.0f) * fixedDt;
                 transform.rotationZ = std::remainder(transform.rotationZ + step, 2.0f * pi);
             });
-        m_physicsSystem.FixedUpdate(m_world, fixedDt);
+        m_physicsSystem.FixedUpdate(m_world, fixedDt, m_parallelPhysics ? ctx.jobs : nullptr);
 
         auto* sphereTransform = m_world.GetComponent<TransformComponent>(m_sphereEntity);
         const auto* sphereBody = m_world.GetComponent<RigidbodyComponent>(m_sphereEntity);
@@ -225,8 +225,8 @@ namespace UwU_Engine
         if (m_logTimer >= kLogInterval)
         {
             float avgDt = m_logTimer / static_cast<float>(m_frameCount);
-            UWU_ENGINE_INFO("[Gameplay] avg dt={:.4f}ms  fps={:.1f}  total={:.1f}s",
-                avgDt * 1000.f, avgDt > 0.f ? 1.f / avgDt : 0.f, m_totalTime);
+            UWU_ENGINE_INFO("[Gameplay] avg dt={:.4f}ms  fps={:.1f}  total={:.1f}s  frames={}",
+                avgDt * 1000.f, avgDt > 0.f ? 1.f / avgDt : 0.f, m_totalTime, m_frameCount);
             m_logTimer = 0.f;
             m_frameCount = 0;
         }

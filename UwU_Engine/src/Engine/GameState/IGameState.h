@@ -29,6 +29,7 @@ namespace UwU_Engine
 {
     //class InputManager;  
     class IGameState;
+    class JobSystem;
 
     enum class TransitionType { None, Push, Pop, Replace };
 
@@ -53,13 +54,15 @@ namespace UwU_Engine
     struct StateContext
     {
         IRenderer* renderer = nullptr;
-        InputManager* input = nullptr;   
+        InputManager* input = nullptr;
+        JobSystem* jobs = nullptr;
     };
 
     class UWU_API IGameState
     {
     public:
         virtual ~IGameState() = default;
+        virtual unsigned FrameRateLimit() const { return 0; }
 
         virtual void OnEnter(const StateContext& ctx) {}
         virtual void OnExit(const StateContext& ctx) {}

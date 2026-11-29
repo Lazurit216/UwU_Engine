@@ -40,8 +40,8 @@ namespace UwU_Engine
         const float height = renderer ? static_cast<float>(renderer->GetHeight()) : 1.0f;
         const float aspect = height > 0.0f ? width / height : 1.0f;
 
-        world.ForEach<TransformComponent, CameraComponent>(
-            [&view, aspect](EntityId /*entity*/, TransformComponent& transform, CameraComponent& camera)
+        world.ForEach<CameraComponent, TransformComponent>(
+            [&view, aspect](EntityId /*entity*/, CameraComponent& camera, TransformComponent& transform)
             {
                 if (view.enabled || !camera.primary)
                     return;

@@ -71,6 +71,8 @@ namespace UwU_Engine
 		void InitImGuiLayer();
 		void ShutdownImGuiLayer();
 		void ShowStats();
+		double m_statsSeconds = 0.0;
+		unsigned m_statsFrames = 0;
 	protected:
 		WindowManager    m_windowManager;
 		GameStateManager m_stateManager;

@@ -49,6 +49,30 @@ namespace UwU_Engine
                     m_cells[MakeKey(x, y)].push_back(entity);
         }
 
+        // Large physics bounds take a separate linear path instead of filling millions of cells.
+        bool CanIndex(const SpatialBounds2D& bounds, unsigned maxCells) const
+        {
+            const double minX = std::floor(double(bounds.minX) / m_cellSize);
+            const double maxX = std::floor(double(bounds.maxX) / m_cellSize);
+            const double minY = std::floor(double(bounds.minY) / m_cellSize);
+            const double maxY = std::floor(double(bounds.maxY) / m_cellSize);
+            return minX >= INT_MIN && minY >= INT_MIN && maxX < INT_MAX && maxY < INT_MAX
+                && minX <= maxX && minY <= maxY && (maxX - minX + 1) * (maxY - minY + 1) <= maxCells;
+        }
+
+        // Entries spanning cells may be visited more than once. Callers own their scratch space.
+        template<typename Visit>
+        void ForEachCellEntry(const SpatialBounds2D& area, Visit&& visit) const
+        {
+            const int minX = ToCell(area.minX), maxX = ToCell(area.maxX);
+            const int minY = ToCell(area.minY), maxY = ToCell(area.maxY);
+            for (int y = minY; y <= maxY; ++y)
+                for (int x = minX; x <= maxX; ++x)
+                    if (auto cell = m_cells.find(MakeKey(x, y)); cell != m_cells.end())
+                        for (EntityId entry : cell->second)
+                            visit(entry, x, y);
+        }
+
         std::vector<EntityId> Query(const SpatialBounds2D& area) const
         {
             std::vector<EntityId> result;
@@ -85,12 +109,12 @@ namespace UwU_Engine
             return result;
         }
 
-    private:
         int ToCell(float value) const
         {
-            return static_cast<int>(std::floor(value / m_cellSize));
+            return static_cast<int>(std::floor(double(value) / m_cellSize));
         }
 
+    private:
         static uint64_t MakeKey(int x, int y)
         {
             return (static_cast<uint64_t>(static_cast<uint32_t>(x)) << 32)

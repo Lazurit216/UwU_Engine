@@ -20,20 +20,7 @@ namespace UwU_Engine
         void Shutdown();
 
     private:
-        struct DebugDrawable
-        {
-            std::unique_ptr<IDrawable> drawable;
-            ColliderType type = ColliderType::Box;
-            Vector3 halfExtents{ 0.0f, 0.0f, 0.0f };
-            float radius = 0.0f;
-        };
-
-        bool EnsureDrawable(
-            EntityId entity,
-            const TransformComponent& transform,
-            const ColliderComponent& collider,
-            IRenderer& renderer,
-            bool shaderReady);
+        std::unique_ptr<IDrawable> CreateShape(IRenderer& renderer, const ColliderComponent& collider) const;
 
         ObjectTransform BuildTransform(
             const TransformComponent& transform,
@@ -43,6 +30,7 @@ namespace UwU_Engine
         std::wstring m_shaderPath = L"Assets\\Shaders\\Color.hlsl";
         std::shared_ptr<Resource<ShaderAsset>> m_shader;
         bool m_visible = true;
-        std::unordered_map<EntityId, DebugDrawable> m_drawables;
+        // Box/sphere, each in solid-collider and trigger colors.
+        std::array<std::array<std::unique_ptr<IDrawable>, 2>, 2> m_shapes;
     };
 }

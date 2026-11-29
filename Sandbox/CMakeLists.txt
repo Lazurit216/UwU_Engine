@@ -56,20 +56,18 @@ target_include_directories(Sandbox PRIVATE ${CMAKE_SOURCE_DIR}/UwU_Engine/src)
 target_link_libraries(Sandbox PRIVATE UwU_Engine)
 target_compile_definitions(Sandbox PRIVATE UWU_PLATFORM_WINDOWS)
 
-#Copy all game assets, Unity-style
-add_custom_command(TARGET Sandbox POST_BUILD
+# The scene generator and editor can change assets without causing a relink.
+add_custom_target(SandboxAssets
     COMMAND ${CMAKE_COMMAND} -E make_directory
         "${OUTPUT_DIR}/Sandbox/Assets"
     COMMAND ${CMAKE_COMMAND} -E copy_directory_if_different
         "${CMAKE_CURRENT_SOURCE_DIR}/src/Assets"
         "${OUTPUT_DIR}/Sandbox/Assets"
-    COMMENT "Copying Assets to Sandbox output"
-)
-
-#Copy engine_config.json next to Sandbox.exe
-add_custom_command(TARGET Sandbox POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         "${CMAKE_CURRENT_SOURCE_DIR}/src/engine_config.json"
-        "$<TARGET_FILE_DIR:Sandbox>/engine_config.json"
-    COMMENT "Copying engine_config.json to Sandbox output"
+        "${OUTPUT_DIR}/Sandbox/engine_config.json"
+    COMMENT "Updating Sandbox assets and configuration"
+    VERBATIM
 )
+set_target_properties(SandboxAssets PROPERTIES FOLDER "Sandbox")
+add_dependencies(Sandbox SandboxAssets)

@@ -10,7 +10,7 @@ namespace UwU_Engine
     class UWU_API EditorState : public IGameState
     {
     public:
-        explicit EditorState(std::shared_ptr<GameplayState> gameplayState, std::string scenePath = {});
+        explicit EditorState(std::shared_ptr<GameplayState> gameplayState, std::string scenePath = {}, bool startInPlay = false);
 
         void OnEnter(const StateContext& ctx) override;
         void OnExit(const StateContext& ctx) override;
@@ -20,12 +20,13 @@ namespace UwU_Engine
         void FixedUpdate(const StateContext& ctx, float fixedDt) override;
         StateTransition Update(const StateContext& ctx, float dt) override;
         void Render(const StateContext& ctx) override;
+        unsigned FrameRateLimit() const override { return m_simulationEnabled ? 0 : 60; }
         std::string Name() const override { return "Editor"; }
 
     private:
         void DrawEditorUi(const StateContext& ctx);
         void DrawDockspace();
-        void DrawToolbar();
+        void DrawToolbar(IRenderer* renderer);
         void SaveCurrentScene();
         void TogglePlayMode();
         void DrawLoadSceneMenu();
@@ -37,12 +38,12 @@ namespace UwU_Engine
         void DrawTransform(TransformComponent& transform);
         void DrawComponentButtons(World& world, EntityId entity);
         void DrawHierarchyComponent(World& world, EntityId entity, HierarchyComponent& hierarchy);
-        void DrawMeshAssetPicker(EntityId entity, MeshRendererComponent& mesh);
-        void DrawMaterialAssetPicker(EntityId entity, MeshRendererComponent& mesh);
+        void DrawMeshAssetPicker(MeshRendererComponent& mesh);
+        void DrawMaterialAssetPicker(MeshRendererComponent& mesh);
         void AddDefaultMeshRenderer(World& world, EntityId entity);
-        void ApplyMeshRendererColor(EntityId entity, MeshRendererComponent& mesh);
-        void SetMeshResourcePath(EntityId entity, MeshRendererComponent& mesh, const std::filesystem::path& path);
-        void SetMaterialResourcePath(EntityId entity, MeshRendererComponent& mesh, const std::filesystem::path& path);
+        void ApplyMeshRendererColor(MeshRendererComponent& mesh);
+        void SetMeshResourcePath(MeshRendererComponent& mesh, const std::filesystem::path& path);
+        void SetMaterialResourcePath(MeshRendererComponent& mesh, const std::filesystem::path& path);
         void SetEntityParent(World& world, EntityId entity, EntityId parent);
         void RemoveHierarchyComponent(World& world, EntityId entity);
         void DestroyEntityWithChildren(World& world, EntityId entity);
@@ -51,7 +52,6 @@ namespace UwU_Engine
         bool IsDescendantOf(const World& world, EntityId entity, EntityId possibleAncestor) const;
         void QueueDestroyEntity(EntityId entity);
         void QueueRemoveMeshRenderer(EntityId entity);
-        void QueueResetMeshRendererDrawable(EntityId entity);
         void ApplyPendingEditorOperations(World& world);
         void UpdateStatistics(float dt);
         void DrawAssets();
@@ -73,7 +73,14 @@ namespace UwU_Engine
         std::filesystem::path m_currentScenePath;
         std::filesystem::path m_playSnapshotPath;
         std::vector<std::filesystem::path> m_assetEntries;
+        struct AssetDirectory
+        {
+            std::vector<std::filesystem::path> folders;
+            std::vector<std::filesystem::path> files;
+        };
+        std::unordered_map<std::filesystem::path, AssetDirectory> m_assetDirectories;
 
+        bool m_startInPlay = false;
         bool m_simulationEnabled = false;
         bool m_debugDrawEnabled = true;
         bool m_dockLayoutBuilt = false;
@@ -93,6 +100,5 @@ namespace UwU_Engine
         int m_statsFrameCount = 0;
         std::vector<EntityId> m_pendingEntityDeletes;
         std::vector<EntityId> m_pendingMeshRendererRemovals;
-        std::vector<EntityId> m_pendingMeshRendererDrawableResets;
     };
 }

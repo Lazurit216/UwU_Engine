@@ -87,8 +87,8 @@ namespace UwU_Engine
     EntityId CameraControlSystem::FindPrimaryCamera(World& world) const
     {
         EntityId result = kInvalidEntity;
-        world.ForEach<TransformComponent, CameraComponent>(
-            [&result](EntityId entity, TransformComponent& /*transform*/, CameraComponent& camera)
+        world.ForEach<CameraComponent, TransformComponent>(
+            [&result](EntityId entity, CameraComponent& camera, TransformComponent& /*transform*/)
             {
                 if (result == kInvalidEntity && camera.primary)
                     result = entity;

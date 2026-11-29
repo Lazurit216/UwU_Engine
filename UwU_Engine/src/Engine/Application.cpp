@@ -45,9 +45,15 @@ namespace UwU_Engine
 		UWU_ENGINE_INFO("Application is running ({} window(s))", m_contexts.size());
 		m_timer.Reset();
 
+		using Clock = std::chrono::steady_clock;
+		std::unique_ptr<void, decltype(&CloseHandle)> frameTimer(
+			CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION,
+				TIMER_MODIFY_STATE | SYNCHRONIZE), &CloseHandle);
+		auto deadline = Clock::now();
 		while (m_isRunning)
 		{
 			UWU_PROFILE_ZONE("Frame");
+			const auto frameStart = Clock::now();
 			{
 				UWU_PROFILE_ZONE("Input");
 				for (auto& ctx : m_contexts)
@@ -75,7 +81,7 @@ namespace UwU_Engine
 					OnFixedUpdate(m_fixedStep);
 					if (!m_contexts.empty() && m_contexts[0].active)
 					{
-						StateContext sCtx{ m_contexts[0].renderer.get(), &m_contexts[0].input };
+						StateContext sCtx{ m_contexts[0].renderer.get(), &m_contexts[0].input, &m_jobSystem };
 						m_stateManager.FixedUpdate(sCtx, m_fixedStep);
 					}
 					m_fixedAccumulator -= m_fixedStep;
@@ -92,7 +98,7 @@ namespace UwU_Engine
 
 				if (!m_contexts.empty() && m_contexts[0].active)
 				{
-					StateContext sCtx{ m_contexts[0].renderer.get(), &m_contexts[0].input };
+					StateContext sCtx{ m_contexts[0].renderer.get(), &m_contexts[0].input, &m_jobSystem };
 					if (!m_stateManager.Update(sCtx, dt))
 					{
 						m_isRunning = false;
@@ -109,6 +115,27 @@ namespace UwU_Engine
 
 			m_jobSystem.CollectCompleted();
 			ShowStats();
+			if (const unsigned limit = m_stateManager.FrameRateLimit())
+			{
+				UWU_PROFILE_ZONE("Frame pacing");
+				const auto period = std::chrono::nanoseconds(1'000'000'000 / limit);
+				if (frameStart - deadline >= period)
+					deadline = frameStart;
+				deadline += period;
+				const auto remaining = deadline - Clock::now();
+				if (remaining > Clock::duration::zero())
+				{
+					LARGE_INTEGER due{};
+					due.QuadPart = -(std::max)(1LL,
+						std::chrono::duration_cast<std::chrono::nanoseconds>(remaining).count() / 100);
+					if (frameTimer && SetWaitableTimer(frameTimer.get(), &due, 0, nullptr, nullptr, FALSE))
+						WaitForSingleObject(frameTimer.get(), INFINITE);
+					else
+						std::this_thread::sleep_until(deadline);
+				}
+			}
+			else
+				deadline = Clock::now();
 			UWU_PROFILE_FRAME();
 		}
 
@@ -135,7 +162,7 @@ namespace UwU_Engine
 			UWU_ENGINE_ERROR("InitStateManager: no contexts registered yet");
 			return;
 		}
-		StateContext ctx{ m_contexts[0].renderer.get(), &m_contexts[0].input };
+		StateContext ctx{ m_contexts[0].renderer.get(), &m_contexts[0].input, &m_jobSystem };
 		m_stateManager.Init(std::move(initialState), ctx);
 	}
 
@@ -171,7 +198,7 @@ namespace UwU_Engine
 		if (idx == 0)
 		{
 			UWU_PROFILE_ZONE("State render");
-			StateContext sCtx{ ctx.renderer.get(), &ctx.input };
+			StateContext sCtx{ ctx.renderer.get(), &ctx.input, &m_jobSystem };
 			m_stateManager.Render(sCtx);
 		}
 
@@ -202,7 +229,7 @@ namespace UwU_Engine
 
 		if (!e.Handled && idx == 0 && !m_contexts.empty())
 		{
-			StateContext sCtx{ m_contexts[0].renderer.get(), &m_contexts[0].input };
+			StateContext sCtx{ m_contexts[0].renderer.get(), &m_contexts[0].input, &m_jobSystem };
 			m_stateManager.OnEvent(sCtx, e);
 		}
 	}
@@ -273,23 +300,24 @@ namespace UwU_Engine
 
 	void Application::ShowStats()
 	{
-		static double timeAccum = 0.0;
-		timeAccum += m_timer.DeltaTimeD();
+		++m_statsFrames;
+		m_statsSeconds += m_timer.DeltaTimeD();
 
-		if (timeAccum >= 1.0)
+		if (m_statsSeconds >= 1.0)
 		{
-			float fps = m_timer.FPS();
-			float dtMs = m_timer.DeltaTime() * 1000.0f;
+			const double fps = m_statsFrames / m_statsSeconds;
+			const double dtMs = 1000.0 / fps;
 
 			std::string stats = " |  FPS: "
-				+ std::to_string(static_cast<int>(fps))
+				+ std::to_string(std::lround(fps))
 				+ "  dt: "
 				+ std::to_string(dtMs).substr(0, 5) + "ms";
 
 			for (auto& ctx : m_contexts)
 				if (ctx.active && ctx.window)
 					ctx.window->SetTitle(ctx.window->GetOriginalTitle() + stats);
-			timeAccum = 0.0;
+			m_statsSeconds = 0.0;
+			m_statsFrames = 0;
 		}
 	}
 }

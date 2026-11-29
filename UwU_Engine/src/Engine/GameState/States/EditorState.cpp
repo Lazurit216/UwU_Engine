@@ -155,11 +155,12 @@ namespace UwU_Engine
 
     }
 
-    EditorState::EditorState(std::shared_ptr<GameplayState> gameplayState, std::string scenePath)
+    EditorState::EditorState(std::shared_ptr<GameplayState> gameplayState, std::string scenePath, bool startInPlay)
         : m_gameplayState(std::move(gameplayState))
         , m_assetsRoot(ResolveAssetsRoot(scenePath))
         , m_currentScenePath(std::filesystem::path(scenePath).lexically_normal())
         , m_playSnapshotPath((m_assetsRoot / "Scenes" / "__editor_play_snapshot.json").lexically_normal())
+        , m_startInPlay(startInPlay)
     {
     }
 
@@ -217,7 +218,7 @@ namespace UwU_Engine
 
     void EditorState::FixedUpdate(const StateContext& ctx, float fixedDt)
     {
-        if (m_simulationEnabled && m_gameplayState)
+        if (m_simulationEnabled && m_gameplayState && !m_gameplayState->IsSceneLoading())
             m_gameplayState->FixedUpdate(ctx, fixedDt);
     }
 
@@ -227,12 +228,18 @@ namespace UwU_Engine
             return StateTransition::None();
 
         UpdateStatistics(dt);
-        ApplyPendingSceneLoad();
+        // Pending entity IDs belong to the current world. A loaded scene can reuse them.
         ApplyPendingEditorOperations(m_gameplayState->GetWorld());
+        ApplyPendingSceneLoad();
+        if (m_startInPlay && !m_gameplayState->IsSceneLoading())
+        {
+            m_startInPlay = false;
+            TogglePlayMode();
+        }
         m_gameplayState->SetPhysicsDebugVisible(m_debugDrawEnabled);
 
         StateTransition transition = StateTransition::None();
-        if (m_simulationEnabled)
+        if (m_simulationEnabled && !m_gameplayState->IsSceneLoading())
             transition = m_gameplayState->Update(ctx, dt);
         else
             m_gameplayState->UpdateEditorCamera(ctx, dt);
@@ -256,7 +263,7 @@ namespace UwU_Engine
     {
         UWU_PROFILE_ZONE("Editor UI");
         DrawDockspace();
-        DrawToolbar();
+        DrawToolbar(ctx.renderer);
 
         if (!m_gameplayState)
             return;
@@ -307,7 +314,7 @@ namespace UwU_Engine
             ImGuiDockNodeFlags_PassthruCentralNode);
     }
 
-    void EditorState::DrawToolbar()
+    void EditorState::DrawToolbar(IRenderer* renderer)
     {
         if (!ImGui::BeginMainMenuBar())
             return;
@@ -329,6 +336,13 @@ namespace UwU_Engine
         ImGui::EndDisabled();
         ImGui::SameLine();
         ImGui::Checkbox("Debug Draw", &m_debugDrawEnabled);
+        if (renderer)
+        {
+            ImGui::SameLine();
+            bool vsync = renderer->IsVSyncEnabled();
+            if (ImGui::Checkbox("VSync", &vsync))
+                renderer->SetVSyncEnabled(vsync);
+        }
 
         if (m_gameplayState)
         {
@@ -479,8 +493,8 @@ namespace UwU_Engine
         TransformComponent cameraTransform;
         CameraComponent camera;
         bool cameraFound = false;
-        world.ForEach<TransformComponent, CameraComponent>(
-            [&cameraTransform, &camera, &cameraFound](EntityId /*entity*/, TransformComponent& transform, CameraComponent& cameraComponent)
+        world.ForEach<CameraComponent, TransformComponent>(
+            [&cameraTransform, &camera, &cameraFound](EntityId /*entity*/, CameraComponent& cameraComponent, TransformComponent& transform)
             {
                 if (!cameraFound && cameraComponent.primary)
                 {
@@ -566,7 +580,11 @@ namespace UwU_Engine
     void EditorState::DrawHierarchy(World& world)
     {
         UWU_PROFILE_ZONE("Editor hierarchy");
-        ImGui::Begin("Hierarchy");
+        if (!ImGui::Begin("Hierarchy"))
+        {
+            ImGui::End();
+            return;
+        }
 
         if (ImGui::Button("Create Empty"))
         {
@@ -577,11 +595,23 @@ namespace UwU_Engine
         }
 
         ImGui::Separator();
-        for (EntityId entity : world.GetEntities())
+        const auto entities = world.GetEntities();
+        if (world.ComponentCount<HierarchyComponent>() == 0)
         {
-            const auto* hierarchy = world.GetComponent<HierarchyComponent>(entity);
-            if (!hierarchy || hierarchy->parent == kInvalidEntity)
-                DrawEntityNode(world, entity);
+            ImGuiListClipper rows;
+            rows.Begin(static_cast<int>(entities.size()));
+            while (rows.Step())
+                for (int i = rows.DisplayStart; i < rows.DisplayEnd; ++i)
+                    DrawEntityNode(world, entities[i]);
+        }
+        else
+        {
+            for (EntityId entity : entities)
+            {
+                const auto* hierarchy = world.GetComponent<HierarchyComponent>(entity);
+                if (!hierarchy || hierarchy->parent == kInvalidEntity)
+                    DrawEntityNode(world, entity);
+            }
         }
 
         ImGui::End();
@@ -654,10 +684,10 @@ namespace UwU_Engine
                 ImGui::Text("Indices: %zu", mesh->mesh.indices.size());
                 ImGui::Text("Mesh: %s", mesh->meshResourcePath.empty() ? "<embedded>" : mesh->meshResourcePath.c_str());
                 ImGui::Text("Material: %s", mesh->materialResourcePath.empty() ? "<embedded>" : mesh->materialResourcePath.c_str());
-                DrawMeshAssetPicker(m_selectedEntity, *mesh);
-                DrawMaterialAssetPicker(m_selectedEntity, *mesh);
+                DrawMeshAssetPicker(*mesh);
+                DrawMaterialAssetPicker(*mesh);
                 if (ImGui::ColorEdit4("Base Color", &mesh->material.baseColor.r))
-                    ApplyMeshRendererColor(m_selectedEntity, *mesh);
+                    ApplyMeshRendererColor(*mesh);
                 if (ImGui::Button("Remove Mesh Renderer"))
                     QueueRemoveMeshRenderer(m_selectedEntity);
             }
@@ -833,7 +863,7 @@ namespace UwU_Engine
                 ++aliveChildren;
         ImGui::Text("Children: %zu", aliveChildren);
 
-        for (EntityId child : hierarchy.children)
+        for (EntityId child : children)
         {
             if (!world.IsAlive(child))
                 continue;
@@ -854,7 +884,7 @@ namespace UwU_Engine
             RemoveHierarchyComponent(world, entity);
     }
 
-    void EditorState::DrawMeshAssetPicker(EntityId entity, MeshRendererComponent& mesh)
+    void EditorState::DrawMeshAssetPicker(MeshRendererComponent& mesh)
     {
         if (ImGui::Button("Select Mesh"))
             ImGui::OpenPopup("MeshAssetPicker");
@@ -868,8 +898,7 @@ namespace UwU_Engine
             mesh.meshResource.reset();
             mesh.meshResourceApplied = false;
             mesh.meshLoadFailedLogged = false;
-            mesh.placeholderMeshApplied = false;
-            QueueResetMeshRendererDrawable(entity);
+            mesh.InvalidateDrawable();
         }
 
         for (const auto& path : m_assetEntries)
@@ -880,12 +909,12 @@ namespace UwU_Engine
             const std::string label = ToAssetLabel(m_assetsRoot, path);
             const std::string normalizedPath = path.lexically_normal().string();
             if (ImGui::Selectable(label.c_str(), mesh.meshResourcePath == normalizedPath))
-                SetMeshResourcePath(entity, mesh, path);
+                SetMeshResourcePath(mesh, path);
         }
         ImGui::EndPopup();
     }
 
-    void EditorState::DrawMaterialAssetPicker(EntityId entity, MeshRendererComponent& mesh)
+    void EditorState::DrawMaterialAssetPicker(MeshRendererComponent& mesh)
     {
         ImGui::SameLine();
         if (ImGui::Button("Select Material"))
@@ -900,7 +929,7 @@ namespace UwU_Engine
             mesh.materialResource.reset();
             mesh.materialResourceApplied = false;
             mesh.materialLoadFailedLogged = false;
-            QueueResetMeshRendererDrawable(entity);
+            mesh.InvalidateDrawable();
         }
 
         for (const auto& path : m_assetEntries)
@@ -911,7 +940,7 @@ namespace UwU_Engine
             const std::string label = ToAssetLabel(m_assetsRoot, path);
             const std::string normalizedPath = path.lexically_normal().string();
             if (ImGui::Selectable(label.c_str(), mesh.materialResourcePath == normalizedPath))
-                SetMaterialResourcePath(entity, mesh, path);
+                SetMaterialResourcePath(mesh, path);
         }
         ImGui::EndPopup();
     }
@@ -932,7 +961,7 @@ namespace UwU_Engine
             });
     }
 
-    void EditorState::ApplyMeshRendererColor(EntityId entity, MeshRendererComponent& mesh)
+    void EditorState::ApplyMeshRendererColor(MeshRendererComponent& mesh)
     {
         for (Vertex& vertex : mesh.mesh.vertices)
         {
@@ -941,20 +970,19 @@ namespace UwU_Engine
             vertex.color[2] = mesh.material.baseColor.b;
         }
 
-        QueueResetMeshRendererDrawable(entity);
+        mesh.InvalidateDrawable();
     }
 
-    void EditorState::SetMeshResourcePath(EntityId entity, MeshRendererComponent& mesh, const std::filesystem::path& path)
+    void EditorState::SetMeshResourcePath(MeshRendererComponent& mesh, const std::filesystem::path& path)
     {
         mesh.meshResourcePath = path.lexically_normal().string();
         mesh.meshResource.reset();
         mesh.meshResourceApplied = false;
         mesh.meshLoadFailedLogged = false;
-        mesh.placeholderMeshApplied = false;
-        QueueResetMeshRendererDrawable(entity);
+        mesh.InvalidateDrawable();
     }
 
-    void EditorState::SetMaterialResourcePath(EntityId entity, MeshRendererComponent& mesh, const std::filesystem::path& path)
+    void EditorState::SetMaterialResourcePath(MeshRendererComponent& mesh, const std::filesystem::path& path)
     {
         mesh.materialResourcePath = path.lexically_normal().string();
         mesh.materialResource.reset();
@@ -972,7 +1000,7 @@ namespace UwU_Engine
         mesh.shaderResourceApplied = false;
         mesh.shaderLoadFailedLogged = false;
         mesh.meshResourceApplied = false;
-        QueueResetMeshRendererDrawable(entity);
+        mesh.InvalidateDrawable();
     }
 
     void EditorState::SetEntityParent(World& world, EntityId entity, EntityId parent)
@@ -1090,30 +1118,8 @@ namespace UwU_Engine
             m_pendingMeshRendererRemovals.push_back(entity);
     }
 
-    void EditorState::QueueResetMeshRendererDrawable(EntityId entity)
-    {
-        if (entity == kInvalidEntity)
-            return;
-
-        if (std::find(m_pendingMeshRendererDrawableResets.begin(), m_pendingMeshRendererDrawableResets.end(), entity)
-            == m_pendingMeshRendererDrawableResets.end())
-        {
-            m_pendingMeshRendererDrawableResets.push_back(entity);
-        }
-    }
-
     void EditorState::ApplyPendingEditorOperations(World& world)
     {
-        if (!m_pendingMeshRendererDrawableResets.empty())
-        {
-            for (EntityId entity : m_pendingMeshRendererDrawableResets)
-            {
-                if (auto* mesh = world.GetComponent<MeshRendererComponent>(entity))
-                    mesh->InvalidateDrawable();
-            }
-            m_pendingMeshRendererDrawableResets.clear();
-        }
-
         if (!m_pendingMeshRendererRemovals.empty())
         {
             for (EntityId entity : m_pendingMeshRendererRemovals)
@@ -1151,7 +1157,11 @@ namespace UwU_Engine
 
     void EditorState::DrawAssets()
     {
-        ImGui::Begin("Assets");
+        if (!ImGui::Begin("Assets"))
+        {
+            ImGui::End();
+            return;
+        }
 
         if (ImGui::Button("Rescan Assets"))
             RefreshAssets();
@@ -1161,7 +1171,7 @@ namespace UwU_Engine
         ImGui::Text("%s", m_assetsRoot.string().c_str());
         ImGui::Separator();
 
-        if (!std::filesystem::exists(m_assetsRoot))
+        if (!m_assetDirectories.contains(m_assetsRoot))
         {
             ImGui::TextDisabled("Assets folder is unavailable");
             ImGui::End();
@@ -1189,50 +1199,26 @@ namespace UwU_Engine
 
     void EditorState::DrawAssetDirectory(const std::filesystem::path& directory)
     {
-        std::vector<std::filesystem::directory_entry> entries;
-        try
+        const auto& entries = m_assetDirectories.at(directory);
+        for (const auto& path : entries.folders)
         {
-            for (const auto& entry : std::filesystem::directory_iterator(directory))
-                entries.push_back(entry);
-        }
-        catch (const std::exception&)
-        {
-            return;
-        }
-
-        std::sort(entries.begin(), entries.end(),
-            [](const std::filesystem::directory_entry& left, const std::filesystem::directory_entry& right)
+            ImGui::TableNextRow();
+            ImGui::TableSetColumnIndex(0);
+            ImGui::PushID(path.string().c_str());
+            const bool open = ImGui::TreeNodeEx(
+                path.filename().string().c_str(),
+                ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_SpanFullWidth);
+            ImGui::TableSetColumnIndex(1);
+            ImGui::TextDisabled("Folder");
+            if (open)
             {
-                if (left.is_directory() != right.is_directory())
-                    return left.is_directory();
-                return left.path().filename().string() < right.path().filename().string();
-            });
-
-        for (const auto& entry : entries)
-        {
-            const std::filesystem::path path = entry.path().lexically_normal();
-            if (entry.is_directory())
-            {
-                ImGui::TableNextRow();
-                ImGui::TableSetColumnIndex(0);
-                ImGui::PushID(path.string().c_str());
-                const bool open = ImGui::TreeNodeEx(
-                    path.filename().string().c_str(),
-                    ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_SpanFullWidth);
-                ImGui::TableSetColumnIndex(1);
-                ImGui::TextDisabled("Folder");
-                if (open)
-                {
-                    DrawAssetDirectory(path);
-                    ImGui::TreePop();
-                }
-                ImGui::PopID();
+                DrawAssetDirectory(path);
+                ImGui::TreePop();
             }
-            else if (entry.is_regular_file())
-            {
-                DrawAssetFile(path);
-            }
+            ImGui::PopID();
         }
+        for (const auto& path : entries.files)
+            DrawAssetFile(path);
     }
 
     void EditorState::DrawAssetFile(const std::filesystem::path& path)
@@ -1255,41 +1241,19 @@ namespace UwU_Engine
     void EditorState::DrawStatistics(World& world)
     {
         UWU_PROFILE_ZONE("Editor statistics");
-        size_t meshRendererCount = 0;
-        size_t colliderCount = 0;
-        size_t rigidbodyCount = 0;
-        size_t cameraCount = 0;
-
-        world.ForEach<MeshRendererComponent>(
-            [&meshRendererCount](EntityId /*entity*/, MeshRendererComponent& /*mesh*/)
-            {
-                ++meshRendererCount;
-            });
-        world.ForEach<ColliderComponent>(
-            [&colliderCount](EntityId /*entity*/, ColliderComponent& /*collider*/)
-            {
-                ++colliderCount;
-            });
-        world.ForEach<RigidbodyComponent>(
-            [&rigidbodyCount](EntityId /*entity*/, RigidbodyComponent& /*body*/)
-            {
-                ++rigidbodyCount;
-            });
-        world.ForEach<CameraComponent>(
-            [&cameraCount](EntityId /*entity*/, CameraComponent& /*camera*/)
-            {
-                ++cameraCount;
-            });
-
-        ImGui::Begin("Statistics");
+        if (!ImGui::Begin("Statistics"))
+        {
+            ImGui::End();
+            return;
+        }
         ImGui::Text("FPS: %.1f", m_averageFps);
         ImGui::Text("Frame time: %.3f ms", m_lastFrameTimeMs);
         ImGui::Separator();
         ImGui::Text("Entities: %zu", world.EntityCount());
-        ImGui::Text("Mesh renderers: %zu", meshRendererCount);
-        ImGui::Text("Rigidbodies: %zu", rigidbodyCount);
-        ImGui::Text("Colliders: %zu", colliderCount);
-        ImGui::Text("Cameras: %zu", cameraCount);
+        ImGui::Text("Mesh renderers: %zu", world.ComponentCount<MeshRendererComponent>());
+        ImGui::Text("Rigidbodies: %zu", world.ComponentCount<RigidbodyComponent>());
+        ImGui::Text("Colliders: %zu", world.ComponentCount<ColliderComponent>());
+        ImGui::Text("Cameras: %zu", world.ComponentCount<CameraComponent>());
         ImGui::Text("Active physics contacts: %zu",
             m_gameplayState ? m_gameplayState->GetPhysicsContactCount() : 0);
         ImGui::End();
@@ -1297,7 +1261,11 @@ namespace UwU_Engine
 
     void EditorState::DrawConsole()
     {
-        ImGui::Begin("Console");
+        if (!ImGui::Begin("Console"))
+        {
+            ImGui::End();
+            return;
+        }
 
         ImGui::Checkbox("Trace", &m_showTraceLogs);
         ImGui::SameLine();
@@ -1359,17 +1327,33 @@ namespace UwU_Engine
     void EditorState::RefreshAssets()
     {
         m_assetEntries.clear();
+        m_assetDirectories.clear();
         if (m_assetsRoot.empty() || !std::filesystem::exists(m_assetsRoot))
             return;
 
         try
         {
+            m_assetDirectories.try_emplace(m_assetsRoot);
             for (const auto& entry : std::filesystem::recursive_directory_iterator(m_assetsRoot))
             {
-                if (entry.is_regular_file())
-                    m_assetEntries.push_back(entry.path().lexically_normal());
+                const auto path = entry.path().lexically_normal();
+                if (entry.is_directory())
+                {
+                    m_assetDirectories[path.parent_path()].folders.push_back(path);
+                    m_assetDirectories.try_emplace(path);
+                }
+                else if (entry.is_regular_file())
+                {
+                    m_assetDirectories[path.parent_path()].files.push_back(path);
+                    m_assetEntries.push_back(path);
+                }
             }
             std::sort(m_assetEntries.begin(), m_assetEntries.end());
+            for (auto& [path, directory] : m_assetDirectories)
+            {
+                std::sort(directory.folders.begin(), directory.folders.end());
+                std::sort(directory.files.begin(), directory.files.end());
+            }
         }
         catch (const std::exception& e)
         {
