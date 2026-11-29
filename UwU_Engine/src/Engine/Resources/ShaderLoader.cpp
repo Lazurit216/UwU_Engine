@@ -15,17 +15,16 @@ namespace UwU_Engine
         std::ostringstream stream;
         stream << file.rdbuf();
 
-        out.shader.sourcePath = path;
-        out.shader.sourceCode = stream.str();
+        out.sourceCode = stream.str();
 
-        if (out.shader.sourceCode.empty())
+        if (out.sourceCode.empty())
         {
             error = "shader file is empty";
             return false;
         }
 
         UWU_ENGINE_INFO("[ShaderLoader] Loaded '{}' ({} bytes)",
-            path, out.shader.sourceCode.size());
+            path, out.sourceCode.size());
         return true;
     }
 }

@@ -48,8 +48,6 @@ namespace UwU_Engine
         std::unique_ptr<IDrawable> drawable;
         bool drawableDirty = true;
         bool initFailedLogged = false;
-        bool unsupportedLogged = false;
-        bool textureUnsupportedLogged = false;
         bool meshLoadFailedLogged = false;
         bool textureLoadFailedLogged = false;
         bool shaderLoadFailedLogged = false;
@@ -58,7 +56,6 @@ namespace UwU_Engine
         bool textureResourceApplied = false;
         bool shaderResourceApplied = false;
         bool materialResourceApplied = false;
-        bool placeholderMeshApplied = false;
 
         MeshRendererComponent() = default;
         MeshRendererComponent(MeshData meshData, MaterialDesc materialDesc)
@@ -90,8 +87,6 @@ namespace UwU_Engine
             drawable = std::move(other.drawable);
             drawableDirty = other.drawableDirty;
             initFailedLogged = other.initFailedLogged;
-            unsupportedLogged = other.unsupportedLogged;
-            textureUnsupportedLogged = other.textureUnsupportedLogged;
             meshLoadFailedLogged = other.meshLoadFailedLogged;
             textureLoadFailedLogged = other.textureLoadFailedLogged;
             shaderLoadFailedLogged = other.shaderLoadFailedLogged;
@@ -100,7 +95,6 @@ namespace UwU_Engine
             textureResourceApplied = other.textureResourceApplied;
             shaderResourceApplied = other.shaderResourceApplied;
             materialResourceApplied = other.materialResourceApplied;
-            placeholderMeshApplied = other.placeholderMeshApplied;
             return *this;
         }
 

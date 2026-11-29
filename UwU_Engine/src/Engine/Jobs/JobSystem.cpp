@@ -4,6 +4,10 @@
 #include <TaskScheduler.h>
 
 #include <exception>
+#ifdef TRACY_ENABLE
+#include <common/TracySystem.hpp>
+#include <cstdio>
+#endif
 
 namespace UwU_Engine
 {
@@ -79,7 +83,17 @@ namespace UwU_Engine
             return;
 
         // enkiTS includes the owner thread in this count. Keep at least one worker.
-        m_impl->scheduler.Initialize((std::max)(2u, std::thread::hardware_concurrency()));
+        enki::TaskSchedulerConfig config;
+        config.numTaskThreadsToCreate = (std::max)(2u, std::thread::hardware_concurrency()) - 1;
+#ifdef TRACY_ENABLE
+        config.profilerCallbacks.threadStart = [](uint32_t number)
+        {
+            char name[32];
+            std::snprintf(name, sizeof(name), "enkiTS worker %u", number);
+            tracy::SetThreadName(name);
+        };
+#endif
+        m_impl->scheduler.Initialize(config);
         m_impl->running = true;
     }
 

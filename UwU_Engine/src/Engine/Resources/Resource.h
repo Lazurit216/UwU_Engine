@@ -52,6 +52,10 @@ namespace UwU_Engine
         mutable std::mutex m_stateMutex;
         ResourceState m_state = ResourceState::Unloaded;
         std::string m_error;
+
+    private:
+        friend class ResourceManager;
+        std::once_flag m_loadOnce;
     };
 
     template<typename T>

@@ -69,9 +69,9 @@ namespace UwU_Engine
                         if (useSpatialCulling && !visibleEntities.contains(entity))
                             return;
 
-                        const bool ready = m_resourceBinder.Update(entity, mesh);
-                        m_hasPendingResources |= RenderResourceBinder::HasPendingResources(mesh);
-                        if (ready && mesh.drawableDirty && !mesh.initFailedLogged
+                        const auto status = m_resourceBinder.Update(entity, mesh);
+                        m_hasPendingResources |= status == RenderResourceBinder::Status::Pending;
+                        if (status == RenderResourceBinder::Status::Ready && mesh.drawableDirty && !mesh.initFailedLogged
                             && FinalizeDrawable(world, entity, mesh, *renderer))
                             ++created;
                     });

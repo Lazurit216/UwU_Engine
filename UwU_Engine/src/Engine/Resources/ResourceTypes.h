@@ -31,19 +31,9 @@ namespace UwU_Engine
         TextureData texture;
     };
 
-    struct ShaderProgramData
-    {
-        std::string sourcePath;
-        std::string vertexEntry = "VS";
-        std::string pixelEntry = "PS";
-        std::string vertexProfile = "vs_5_0";
-        std::string pixelProfile = "ps_5_0";
-        std::string sourceCode;
-    };
-
     struct ShaderAsset
     {
-        ShaderProgramData shader;
+        std::string sourceCode;
     };
 
     struct SceneDocument;

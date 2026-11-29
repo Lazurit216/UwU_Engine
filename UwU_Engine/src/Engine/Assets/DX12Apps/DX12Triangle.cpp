@@ -61,11 +61,7 @@ namespace UwU_Engine
         if (m_transform.useViewProjection)
         {
             XMFLOAT4X4 viewProjectionData;
-            for (int row = 0; row < 4; ++row)
-            {
-                for (int column = 0; column < 4; ++column)
-                    viewProjectionData.m[row][column] = m_transform.viewProjection[row * 4 + column];
-            }
+            std::memcpy(&viewProjectionData, m_transform.viewProjection.data(), sizeof(viewProjectionData));
             finalTransform = world * XMLoadFloat4x4(&viewProjectionData);
         }
         else

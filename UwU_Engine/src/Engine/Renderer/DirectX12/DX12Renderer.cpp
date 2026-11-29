@@ -49,8 +49,7 @@ namespace UwU_Engine
         if (!CreateFactory()) return false;
         if (!CreateDevice())  return false;
 
-        m_ownsDevice = true;
-        return InitSwapChainAndResources(m_hwnd, m_vsync);
+        return InitSwapChainAndResources(m_hwnd);
     }
 
     bool DX12Renderer::InitShared(void* windowHandle, uint32_t width, uint32_t height,
@@ -68,10 +67,8 @@ namespace UwU_Engine
         m_height = height;
         m_vsync = vsync;
 
-        // Assign borrowed pointers - ComPtr AddRef keeps them alive
-        m_device.Attach(device);   device->AddRef();
-        m_factory.Attach(factory); factory->AddRef();
-        m_ownsDevice = false;
+        m_device = device;
+        m_factory = factory;
 
         m_rtvDescriptorSize = m_device->GetDescriptorHandleIncrementSize(
             D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
@@ -79,10 +76,10 @@ namespace UwU_Engine
             D3D12_DESCRIPTOR_HEAP_TYPE_DSV);
 
         UWU_ENGINE_INFO("[DX12] InitShared {}x{} (shared device)", width, height);
-        return InitSwapChainAndResources(m_hwnd, m_vsync);
+        return InitSwapChainAndResources(m_hwnd);
     }
 
-    bool DX12Renderer::InitSwapChainAndResources(HWND hwnd, bool vsync)
+    bool DX12Renderer::InitSwapChainAndResources(HWND hwnd)
     {
         if (!CreateDrawableRootSignature()) return false;
         if (!CreateCommandObjects())     return false;
@@ -100,8 +97,8 @@ namespace UwU_Engine
 
     void DX12Renderer::Shutdown()
     {
-        if (!m_commandQueue) return;
-        if (m_fence && m_fenceEvent)
+        if (!m_factory && !m_device) return;
+        if (m_commandQueue && m_fence && m_fenceEvent)
             FlushCommandQueue();
 
         m_recordingFrame = false;
@@ -121,13 +118,9 @@ namespace UwU_Engine
         m_commandQueue.Reset();
         m_fence.Reset();
 
-        // Only release device/factory if we own them
-        if (!m_ownsDevice)
-        {
-            m_device.Detach();   // already released by ComPtr when leaving scope
-            m_factory.Detach();
-        }
-
+        m_device.Reset();
+        m_factory.Reset();
+        m_fenceValue = 0;
         m_ready = false;
         UWU_ENGINE_INFO("[DX12] Renderer shut down");
     }
@@ -137,8 +130,6 @@ namespace UwU_Engine
         if (!m_ready || width == 0 || height == 0) return;
         UWU_ENGINE_INFO("[DX12] Resize -> {}x{}", width, height);
 
-        m_width = width;
-        m_height = height;
         if (!FlushCommandQueue())
         {
             m_ready = false;
@@ -154,18 +145,22 @@ namespace UwU_Engine
 
         if (FAILED(hr))
         {
+            m_ready = false;
             UWU_ENGINE_ERROR("[DX12] ResizeBuffers failed hr={:#x}", (unsigned)hr);
             return;
         }
 
         m_backBufferIndex = 0;
-        CreateRenderTargetViews();
-        CreateDepthStencilBuffer();
+        m_width = width;
+        m_height = height;
+        m_ready = CreateRenderTargetViews() && CreateDepthStencilBuffer();
     }
 
     void DX12Renderer::BeginFrame()
     {
         UWU_PROFILE_ZONE("DX12 begin frame");
+        if (!m_ready)
+            return;
         if (FAILED(m_commandAllocator->Reset()) || FAILED(m_commandList->Reset(m_commandAllocator.Get(), nullptr)))
         {
             UWU_ENGINE_ERROR("[DX12] Could not begin recording frame");

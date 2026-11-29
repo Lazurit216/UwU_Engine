@@ -142,35 +142,32 @@ namespace UwU_Engine
 
     bool LoadingState::UpdateDependentResources()
     {
-        bool allScanned = true;
-        for (const auto& meshResource : m_meshResources)
+        std::erase_if(m_meshResources, [this](const auto& resource)
         {
-            const ResourceState state = meshResource->GetState();
-            if (state == ResourceState::Loading)
-                allScanned = false;
-            if (state != ResourceState::Loaded)
-                continue;
+            const auto state = resource->GetState();
+            if (state == ResourceState::Loaded)
+            {
+                const auto& material = resource->GetData().material;
+                if (material.hasDiffuseTexture)
+                    QueueTexture(material.diffuseTexturePath);
+            }
+            return state == ResourceState::Loaded || state == ResourceState::Failed;
+        });
 
-            const auto& material = meshResource->GetData().material;
-            if (material.hasDiffuseTexture)
-                QueueTexture(material.diffuseTexturePath);
-        }
-
-        for (const auto& materialResource : m_materialResources)
+        std::erase_if(m_materialResources, [this](const auto& resource)
         {
-            const ResourceState state = materialResource->GetState();
-            if (state == ResourceState::Loading)
-                allScanned = false;
-            if (state != ResourceState::Loaded)
-                continue;
-
-            const auto& asset = materialResource->GetData();
-            if (asset.hasTexturePath)
-                QueueTexture(asset.material.texturePath);
-            if (asset.hasShaderPath)
-                QueueShader(NarrowPath(asset.material.shaderPath));
-        }
-        return allScanned;
+            const auto state = resource->GetState();
+            if (state == ResourceState::Loaded)
+            {
+                const auto& asset = resource->GetData();
+                if (asset.hasTexturePath)
+                    QueueTexture(asset.material.texturePath);
+                if (asset.hasShaderPath)
+                    QueueShader(NarrowPath(asset.material.shaderPath));
+            }
+            return state == ResourceState::Loaded || state == ResourceState::Failed;
+        });
+        return m_meshResources.empty() && m_materialResources.empty();
     }
 
     void LoadingState::TrackResource(const std::shared_ptr<IResource>& resource)

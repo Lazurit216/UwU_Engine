@@ -28,8 +28,8 @@ protected:
         }
         const std::wstring shaderPath = shaderBase + L"Assets\\Shaders\\Color.hlsl";
         const std::string configPath= configBase+ "engine_config.json";
-        const std::string scenePath = configBase + "Assets\\Scenes\\scene_test.json";
         m_cfg.Load(configPath);
+        const std::string scenePath = configBase + m_cfg.GetString("sandbox.scene", "Assets\\Scenes\\test_cubes_40_static.json");
 
         Window* win0 = m_windowManager.Create(
             { m_cfg.GetInt("windows.primary.width",  1280),
@@ -54,15 +54,18 @@ protected:
         // State chain (state manager runs against primary renderer)
         auto makePause = []() { return std::make_shared<GamePauseState>(); };
         const bool spatialCulling = m_cfg.GetBool("engine.spatialCulling", true);
-        auto makeGameplay = [makePause, shaderPath, scenePath, spatialCulling]()
+        const bool parallelPhysics = m_cfg.GetBool("sandbox.parallelPhysics", true);
+        auto makeGameplay = [makePause, shaderPath, scenePath, spatialCulling, parallelPhysics]()
             {
                 auto gameplay = std::make_shared<GameplayState>(makePause, shaderPath, scenePath);
+                gameplay->SetParallelPhysicsEnabled(parallelPhysics);
                 gameplay->SetSpatialCullingEnabled(spatialCulling);
                 return gameplay;
             };
-        auto makeEditor = [makeGameplay, scenePath]() -> std::shared_ptr<IGameState>
+        const bool startInPlay = m_cfg.GetBool("sandbox.startInPlay", false);
+        auto makeEditor = [makeGameplay, scenePath, startInPlay]() -> std::shared_ptr<IGameState>
             {
-                return std::make_shared<EditorState>(makeGameplay(), scenePath);
+                return std::make_shared<EditorState>(makeGameplay(), scenePath, startInPlay);
             };
 
         LoadingState::ScenePreloadDesc preloadDesc;

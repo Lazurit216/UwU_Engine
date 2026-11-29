@@ -40,6 +40,7 @@ namespace UwU_Engine
         void SetPhysicsDebugVisible(bool visible) { m_physicsDebugRenderSystem.SetVisible(visible); }
         bool IsSpatialCullingEnabled() const { return m_renderSystem.IsSpatialCullingEnabled(); }
         void SetSpatialCullingEnabled(bool enabled) { m_renderSystem.SetSpatialCullingEnabled(enabled); }
+        void SetParallelPhysicsEnabled(bool enabled) { m_parallelPhysics = enabled; }
         size_t GetPhysicsContactCount() const { return m_physicsSystem.GetContacts().size(); }
         bool SaveSceneToFile(const std::string& scenePath);
         void RequestSceneLoad(const std::string& scenePath, bool updateScenePath = true);
@@ -69,6 +70,7 @@ namespace UwU_Engine
         World        m_world;
         RenderSystem m_renderSystem;
         PhysicsSystem m_physicsSystem;
+        bool m_parallelPhysics = true;
         PhysicsDebugRenderSystem m_physicsDebugRenderSystem;
         CameraControlSystem m_cameraSystem;
         SceneSerializer m_sceneSerializer;

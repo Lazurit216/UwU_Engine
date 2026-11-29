@@ -95,10 +95,17 @@ namespace UwU_Engine
             return value && value->is_number() ? value->get<float>() : fallback;
         }
 
-        int ReadInt(const Json& object, const char* key, int fallback)
+        EntityId ReadEntityId(const Json& object, const char* key, EntityId fallback)
         {
             const Json* value = FindMember(object, key);
-            return value && value->is_number() ? static_cast<int>(value->get<double>()) : fallback;
+            if (!value)
+                return fallback;
+            if (!value->is_number())
+                return kInvalidEntity;
+            const double id = value->get<double>();
+            if (id < 1 || id > std::numeric_limits<EntityId>::max() || std::trunc(id) != id)
+                return kInvalidEntity;
+            return static_cast<EntityId>(id);
         }
 
         bool ReadBool(const Json& object, const char* key, bool fallback)
@@ -371,27 +378,39 @@ namespace UwU_Engine
             return false;
         }
 
+        using PathCache = std::unordered_map<std::string, std::string>;
+        PathCache meshes, textures, materials, shaders;
+        std::unordered_set<EntityId> ids;
         for (Json& entity : *entities)
         {
-            if (!entity.is_object())
-                continue;
+            const auto id = ReadEntityId(entity, "id", static_cast<EntityId>(ids.size() + 1));
+            if (!entity.is_object() || id == kInvalidEntity || !ids.insert(id).second)
+            {
+                error = "scene contains an invalid or duplicate entity ID";
+                return false;
+            }
+            entity["id"] = id;
             auto mesh = entity.find("meshRenderer");
             if (mesh == entity.end() || !mesh->is_object())
                 continue;
 
-            auto resolve = [&](const char* key, std::vector<std::string>& paths)
+            auto resolve = [&](const char* key, PathCache& cache, std::vector<std::string>& paths)
             {
-                const std::string path = ResolveSceneAssetPath(filePath, ReadString(*mesh, key));
-                if (!path.empty())
+                const auto path = ReadString(*mesh, key);
+                if (path.empty())
+                    return;
+                auto [entry, inserted] = cache.try_emplace(path);
+                if (inserted)
                 {
-                    (*mesh)[key] = path;
-                    paths.push_back(path);
+                    entry->second = ResolveSceneAssetPath(filePath, path);
+                    paths.push_back(entry->second);
                 }
+                (*mesh)[key] = entry->second;
             };
-            resolve("meshPath", scene.meshes);
-            resolve("texturePath", scene.textures);
-            resolve("materialPath", scene.materials);
-            resolve("shaderPath", scene.shaders);
+            resolve("meshPath", meshes, scene.meshes);
+            resolve("texturePath", textures, scene.textures);
+            resolve("materialPath", materials, scene.materials);
+            resolve("shaderPath", shaders, scene.shaders);
         }
         scene.document = std::make_shared<SceneDocument>(SceneDocument{ std::move(*entities) });
         return true;
@@ -403,23 +422,22 @@ namespace UwU_Engine
         if (!scene.document)
             return false;
 
-        const Json* entities = &scene.document->entities;
+        const auto& entities = scene.document->entities;
 
         world.Clear();
 
-        std::unordered_map<int, EntityId> remap;
-        for (size_t i = 0; i < entities->size(); ++i)
+        std::unordered_map<EntityId, EntityId> remap;
+        remap.reserve(entities.size());
+        for (const auto& node : entities)
         {
-            const Json& node = (*entities)[i];
-            const int oldId = ReadInt(node, "id", static_cast<int>(i + 1));
+            const auto oldId = node.at("id").get<EntityId>();
             remap[oldId] = world.CreateEntity();
         }
 
-        for (size_t i = 0; i < entities->size(); ++i)
+        for (const auto& node : entities)
         {
-            const Json& node = (*entities)[i];
-            const int oldId = ReadInt(node, "id", static_cast<int>(i + 1));
-            const EntityId entity = remap[oldId];
+            const auto oldId = node.at("id").get<EntityId>();
+            const EntityId entity = remap.at(oldId);
 
             const Json* tag = FindMember(node, "tag");
             if (tag && tag->is_object())
@@ -526,18 +544,17 @@ namespace UwU_Engine
             }
         }
 
-        for (size_t i = 0; i < entities->size(); ++i)
+        for (const auto& node : entities)
         {
-            const Json& node = (*entities)[i];
             const Json* hierarchy = FindMember(node, "hierarchy");
             if (!hierarchy || !hierarchy->is_object())
                 continue;
 
-            const int oldId = ReadInt(node, "id", static_cast<int>(i + 1));
-            const EntityId entity = remap[oldId];
+            const auto oldId = node.at("id").get<EntityId>();
+            const EntityId entity = remap.at(oldId);
             auto& component = world.AddComponent<HierarchyComponent>(entity);
 
-            const int oldParent = ReadInt(*hierarchy, "parent", 0);
+            const auto oldParent = ReadEntityId(*hierarchy, "parent", kInvalidEntity);
             auto parentIt = remap.find(oldParent);
             component.parent = parentIt != remap.end() ? parentIt->second : kInvalidEntity;
         }

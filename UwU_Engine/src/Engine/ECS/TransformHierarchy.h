@@ -44,7 +44,9 @@ namespace UwU_Engine
         return transform;
     }
 
-    inline Matrix4 BuildWorldTransformMatrix(const World& world, EntityId entity, const TransformComponent& local, int depth = 0)
+    template<typename FindLocal>
+    inline Matrix4 BuildWorldTransformMatrixWith(const World& world, EntityId entity, const TransformComponent& local,
+        const FindLocal& findLocal, int depth)
     {
         if (depth > 32)
             return BuildLocalTransformMatrix(local);
@@ -53,16 +55,38 @@ namespace UwU_Engine
         if (!hierarchy || hierarchy->parent == kInvalidEntity || !world.IsAlive(hierarchy->parent))
             return BuildLocalTransformMatrix(local);
 
-        const TransformComponent* parentTransform = world.GetComponent<TransformComponent>(hierarchy->parent);
+        const TransformComponent* parentTransform = findLocal(hierarchy->parent);
         if (!parentTransform)
             return BuildLocalTransformMatrix(local);
 
-        return BuildWorldTransformMatrix(world, hierarchy->parent, *parentTransform, depth + 1)
+        return BuildWorldTransformMatrixWith(world, hierarchy->parent, *parentTransform, findLocal, depth + 1)
             * BuildLocalTransformMatrix(local);
+    }
+
+    inline Matrix4 BuildWorldTransformMatrix(const World& world, EntityId entity, const TransformComponent& local, int depth = 0)
+    {
+        return BuildWorldTransformMatrixWith(world, entity, local,
+            [&world](EntityId id) { return world.GetComponent<TransformComponent>(id); }, depth);
+    }
+
+    template<typename FindLocal>
+    inline TransformComponent BuildWorldTransform(const World& world, EntityId entity, const TransformComponent& local,
+        const FindLocal& findLocal)
+    {
+        // For an axis-aligned root with positive scale, decomposition returns the local TRS.
+        if (local.rotationX == 0 && local.rotationY == 0 && local.rotationZ == 0
+            && local.scaleX > 0.000001f && local.scaleY > 0.000001f && local.scaleZ > 0.000001f)
+        {
+            const auto* hierarchy = world.GetComponent<HierarchyComponent>(entity);
+            if (!hierarchy || hierarchy->parent == kInvalidEntity)
+                return local;
+        }
+        return DecomposeTransformMatrix(BuildWorldTransformMatrixWith(world, entity, local, findLocal, 0));
     }
 
     inline TransformComponent BuildWorldTransform(const World& world, EntityId entity, const TransformComponent& local)
     {
-        return DecomposeTransformMatrix(BuildWorldTransformMatrix(world, entity, local));
+        return BuildWorldTransform(world, entity, local,
+            [&world](EntityId id) { return world.GetComponent<TransformComponent>(id); });
     }
 }
