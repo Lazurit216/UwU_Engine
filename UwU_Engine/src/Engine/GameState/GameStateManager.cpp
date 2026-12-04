@@ -6,7 +6,12 @@ namespace UwU_Engine
 
     GameStateManager::~GameStateManager()
     {
-        //m_stack.clear();
+        Shutdown();
+    }
+
+    void GameStateManager::Shutdown()
+    {
+        m_pending.reset();
         // Drain the stack so every OnExit is called in order
         while (!m_stack.empty())
         {

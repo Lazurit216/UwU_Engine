@@ -1,0 +1,50 @@
+{
+  "version": 1,
+  "entities": [
+    {
+      "id": 1,
+      "tag": {
+        "name": "Beacon"
+      },
+      "transform": {
+        "scaleX": 0.52,
+        "scaleY": 0.52,
+        "scaleZ": 0.52
+      },
+      "meshRenderer": {
+        "primitive": "Sphere",
+        "color": [
+          0.12,
+          0.83,
+          1,
+          1
+        ]
+      },
+      "script": {
+        "module": "Scripts/wave_arena.lua",
+        "fields": {
+          "wave_size": 3,
+          "waves": 3,
+          "beacon_hp": 3,
+          "show_hint": true,
+          "pattern": "Ring"
+        }
+      }
+    },
+    {
+      "id": 2,
+      "tag": {
+        "name": "Main camera"
+      },
+      "transform": {
+        "z": -12
+      },
+      "camera": {
+        "orthographic": true,
+        "viewHalfWidth": 10,
+        "viewHalfHeight": 7.5,
+        "zoom": 1
+      }
+    }
+  ]
+}

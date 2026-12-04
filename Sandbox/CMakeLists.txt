@@ -26,6 +26,7 @@ file(GLOB_RECURSE SANDBOX_ASSETS
 )
 foreach(ASSET ${SANDBOX_ASSETS})
     set_source_files_properties(${ASSET} PROPERTIES
+        HEADER_FILE_ONLY TRUE
         VS_TOOL_OVERRIDE "None"
     )
 endforeach()

@@ -157,7 +157,7 @@ namespace UwU_Engine
 
     EditorState::EditorState(std::shared_ptr<GameplayState> gameplayState, std::string scenePath, bool startInPlay)
         : m_gameplayState(std::move(gameplayState))
-        , m_assetsRoot(ResolveAssetsRoot(scenePath))
+        , m_assetsRoot(GameplayState::ResolveAssetsRoot(scenePath))
         , m_currentScenePath(std::filesystem::path(scenePath).lexically_normal())
         , m_playSnapshotPath((m_assetsRoot / "Scenes" / "__editor_play_snapshot.json").lexically_normal())
         , m_startInPlay(startInPlay)
@@ -201,6 +201,13 @@ namespace UwU_Engine
         if (ImGui::GetCurrentContext())
         {
             const ImGuiIO& io = ImGui::GetIO();
+            if (m_gameplayState && !io.WantTextInput && !m_gameplayState->IsSceneLoading()
+                && e.GetType() == EventType::KeyPressed && static_cast<KeyPressedEvent&>(e).GetKeyCode() == VK_F6)
+            {
+                m_reloadRequest = true;
+                e.Handled = true;
+                return true;
+            }
             if (m_gameplayState && !io.WantTextInput && e.GetType() == EventType::KeyPressed
                 && static_cast<KeyPressedEvent&>(e).GetKeyCode() == VK_F9)
                 return m_gameplayState->OnEvent(ctx, e);
@@ -228,9 +235,14 @@ namespace UwU_Engine
             return StateTransition::None();
 
         UpdateStatistics(dt);
+        auto& scripts = m_gameplayState->Scripts();
+        if (m_reloadRequest && !m_gameplayState->IsSceneLoading())
+            scripts.RequestReload(ctx.jobs, *m_reloadRequest);
+        m_reloadRequest.reset();
         // Pending entity IDs belong to the current world. A loaded scene can reuse them.
         ApplyPendingEditorOperations(m_gameplayState->GetWorld());
         ApplyPendingSceneLoad();
+        scripts.ApplyPendingReload(m_gameplayState->GetWorld());
         if (m_startInPlay && !m_gameplayState->IsSceneLoading())
         {
             m_startInPlay = false;
@@ -335,6 +347,17 @@ namespace UwU_Engine
             TogglePlayMode();
         ImGui::EndDisabled();
         ImGui::SameLine();
+        ImGui::BeginDisabled(!m_gameplayState || m_gameplayState->IsSceneLoading());
+        if (ImGui::Button("Reload Scripts")) m_reloadRequest = true;
+        if (m_gameplayState && ImGui::IsItemHovered())
+            ImGui::SetTooltip("F6  |  %s", m_gameplayState->Scripts().Status().c_str());
+        if (m_simulationEnabled)
+        {
+            ImGui::SameLine();
+            if (ImGui::Button("Reload + Restart")) m_reloadRequest = false;
+        }
+        ImGui::EndDisabled();
+        ImGui::SameLine();
         ImGui::Checkbox("Debug Draw", &m_debugDrawEnabled);
         if (renderer)
         {
@@ -389,6 +412,7 @@ namespace UwU_Engine
         {
             if (m_gameplayState->SaveSceneToFile(m_playSnapshotPath.string()))
             {
+                m_gameplayState->SetScriptPlay(true);
                 m_simulationEnabled = true;
                 UWU_ENGINE_INFO("[Editor] Play mode enabled");
             }
@@ -396,6 +420,8 @@ namespace UwU_Engine
         }
 
         m_simulationEnabled = false;
+        m_reloadRequest.reset();
+        m_gameplayState->SetScriptPlay(false);
         m_gameplayState->RequestSceneLoad(m_playSnapshotPath.string(), false);
         UWU_ENGINE_INFO("[Editor] Returning to edit mode");
     }
@@ -456,6 +482,8 @@ namespace UwU_Engine
         ImGui::SetNextWindowBgAlpha(0.78f);
         ImGui::Begin("Scene Controls", nullptr, overlayFlags);
 
+        if (m_simulationEnabled && !m_gameplayState->Scripts().GameText().empty())
+            ImGui::TextUnformatted(m_gameplayState->Scripts().GameText().c_str());
         ImGui::RadioButton("Move", &m_gizmoOperation, 0);
         ImGui::SameLine();
         ImGui::RadioButton("Rotate", &m_gizmoOperation, 1);
@@ -648,6 +676,55 @@ namespace UwU_Engine
         }
     }
 
+    void EditorState::DrawScriptInspector(ScriptComponent& script)
+    {
+        if (!ImGui::CollapsingHeader("Lua behavior", ImGuiTreeNodeFlags_DefaultOpen)) return;
+        ImGui::TextWrapped("%s", script.module.c_str());
+        const auto* schema = m_gameplayState->Scripts().Schema(script.module);
+        if (!schema) { ImGui::TextUnformatted("Module unavailable. See Console."); return; }
+        ImGui::BeginDisabled(m_simulationEnabled);
+        for (const auto& [name, spec] : *schema)
+        {
+            auto saved = script.fields.find(name);
+            ScriptValue value = spec.initial;
+            if (saved != script.fields.end())
+            {
+                if (saved->second.index() == value.index()) value = saved->second;
+                else ImGui::Text("Invalid saved type for %s", name.c_str());
+            }
+            bool changed = false;
+            if (auto* n = std::get_if<double>(&value))
+            {
+                changed = ImGui::SliderScalar(name.c_str(), ImGuiDataType_Double, n, &*spec.minimum, &*spec.maximum,
+                    spec.integer ? "%.0f" : "%.2f", ImGuiSliderFlags_AlwaysClamp);
+                if (changed && spec.integer) *n = std::round(*n);
+            }
+            else if (auto* b = std::get_if<bool>(&value)) changed = ImGui::Checkbox(name.c_str(), b);
+            else
+            {
+                auto& str = std::get<std::string>(value);
+                if (!spec.choices.empty())
+                {
+                    if (ImGui::BeginCombo(name.c_str(), str.c_str()))
+                    {
+                        for (const auto& option : spec.choices)
+                            if (ImGui::Selectable(option.c_str(), option == str)) { str = option; changed = true; }
+                        ImGui::EndCombo();
+                    }
+                }
+                else
+                {
+                    std::vector<char> buffer(str.size() + 256);
+                    std::copy(str.begin(), str.end(), buffer.begin());
+                    changed = ImGui::InputText(name.c_str(), buffer.data(), buffer.size());
+                    if (changed) str = buffer.data();
+                }
+            }
+            if (changed) script.fields[name] = std::move(value);
+        }
+        ImGui::EndDisabled();
+    }
+
     void EditorState::DrawInspector(World& world)
     {
         ImGui::Begin("Inspector");
@@ -658,6 +735,9 @@ namespace UwU_Engine
             ImGui::End();
             return;
         }
+
+        if (auto* script = world.GetComponent<ScriptComponent>(m_selectedEntity))
+            DrawScriptInspector(*script);
 
         if (auto* tag = world.GetComponent<TagComponent>(m_selectedEntity))
         {
@@ -1366,6 +1446,8 @@ namespace UwU_Engine
         if (!m_gameplayState)
             return;
 
+        m_reloadRequest.reset();
+        m_gameplayState->SetScriptPlay(false);
         m_gameplayState->RequestSceneLoad(path.lexically_normal().string());
         m_simulationEnabled = false;
     }
@@ -1398,22 +1480,4 @@ namespace UwU_Engine
         m_selectedEntity = entities.empty() ? kInvalidEntity : entities.front();
     }
 
-    std::filesystem::path EditorState::ResolveAssetsRoot(const std::string& scenePath) const
-    {
-        if (scenePath.empty())
-            return "Assets";
-
-        std::filesystem::path path(scenePath);
-        path = path.lexically_normal();
-
-        std::filesystem::path result;
-        for (const auto& part : path)
-        {
-            result /= part;
-            if (part == "Assets")
-                return result;
-        }
-
-        return path.parent_path().parent_path();
-    }
 }

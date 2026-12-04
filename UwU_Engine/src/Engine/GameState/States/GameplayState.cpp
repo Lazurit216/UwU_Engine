@@ -35,6 +35,7 @@ namespace UwU_Engine
         m_totalTime = m_logTimer = 0.f;
         m_frameCount = 0;
         m_pendingPush.reset();
+        m_scripts.Initialize(ResolveAssetsRoot(m_scenePath), m_shaderPath);
         BindInputActions(ctx.input);
         SetupPhysicsEventLogging();
         m_physicsDebugRenderSystem.SetShaderPath(m_shaderPath);
@@ -73,9 +74,18 @@ namespace UwU_Engine
         UWU_ENGINE_INFO("[Gameplay] Exited after {:.2f}s, {} frames", m_totalTime, m_frameCount);
         m_renderSystem.Shutdown(m_world);
         m_physicsDebugRenderSystem.Shutdown();
+        m_scriptPlay = false;
+        m_scripts.Shutdown();
         m_physicsSystem.ClearEventListeners();
         m_pendingScene.reset();
         m_world.Clear();
+    }
+
+    void GameplayState::SetScriptPlay(bool enabled)
+    {
+        m_scriptPlay = enabled;
+        if (enabled) m_scripts.BeginPlay(m_world);
+        else m_scripts.EndPlay();
     }
 
     bool GameplayState::SaveSceneToFile(const std::string& scenePath)
@@ -85,6 +95,7 @@ namespace UwU_Engine
 
     void GameplayState::RequestSceneLoad(const std::string& scenePath, bool updateScenePath)
     {
+        m_scripts.CancelReload();
         UWU_PROFILE_MESSAGE("Scene load requested");
         m_pendingScene = ResourceManager::Instance().LoadSceneAsync(scenePath, true);
         m_sceneFallbackPath.clear();
@@ -112,8 +123,10 @@ namespace UwU_Engine
             return false;
         }
 
+        if (!m_scripts.ValidateScene(scene->GetData())) return false;
         m_renderSystem.Shutdown(m_world);
         m_physicsDebugRenderSystem.Shutdown();
+        m_scripts.EndPlay();
         if (!m_sceneSerializer.Apply(m_world, scene->GetData(), m_shaderPath))
             return false;
 
@@ -122,6 +135,7 @@ namespace UwU_Engine
             m_scenePath = scene->GetPath();
             m_sceneSavePath = MakeSceneSavePath(m_scenePath);
         }
+        if (m_scriptPlay) m_scripts.BeginPlay(m_world);
         BindDemoSceneEntities();
         UWU_PROFILE_MESSAGE("Scene applied");
         UWU_ENGINE_INFO("[Gameplay] Scene loaded from '{}'", scene->GetPath());
@@ -231,6 +245,7 @@ namespace UwU_Engine
             m_frameCount = 0;
         }
 
+        if (!IsSceneLoading()) m_scripts.Update(m_world, ctx.input, dt);
         UpdateDemoScene(ctx, dt);
         return StateTransition::None();
     }
@@ -271,8 +286,10 @@ namespace UwU_Engine
 
     void GameplayState::BuildDemoScene()
     {
+        m_scripts.EndPlay();
         m_renderSystem.Shutdown(m_world);
         m_world.Clear();
+        if (m_scriptPlay) m_scripts.BeginPlay(m_world);
         m_controlledEntity = kInvalidEntity;
         m_controlledChildEntity = kInvalidEntity;
         m_spinnerEntity = kInvalidEntity;
@@ -501,6 +518,7 @@ namespace UwU_Engine
         input->BindAction("PlayerMoveRight", { VK_RIGHT });
         input->BindAction("PlayerMoveForward", { VK_UP });
         input->BindAction("PlayerMoveBackward", { VK_DOWN });
+        input->BindAction("Pulse", { VK_SPACE });
         input->BindAction("PlayerJump", { VK_SPACE });
         input->BindAction("PushSphere", { 'F' });
     }
@@ -522,5 +540,23 @@ namespace UwU_Engine
                     tagA ? tagA->name : std::to_string(event.contact.a),
                     tagB ? tagB->name : std::to_string(event.contact.b));
             });
+    }
+    std::filesystem::path GameplayState::ResolveAssetsRoot(const std::string& scenePath)
+    {
+        if (scenePath.empty())
+            return "Assets";
+
+        std::filesystem::path path(scenePath);
+        path = path.lexically_normal();
+
+        std::filesystem::path result;
+        for (const auto& part : path)
+        {
+            result /= part;
+            if (part == "Assets")
+                return result;
+        }
+
+        return path.parent_path().parent_path();
     }
 }

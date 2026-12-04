@@ -9,6 +9,7 @@
 #include "Engine/ECS/RenderSystem.h"
 #include "Engine/ECS/SceneSerializer.h"
 #include "Engine/ECS/World.h"
+#include "Engine/Scripting/ScriptSystem.h"
 #include "Engine/Physics/PhysicsDebugRenderSystem.h"
 #include "Engine/Physics/PhysicsSystem.h"
 
@@ -44,6 +45,9 @@ namespace UwU_Engine
         size_t GetPhysicsContactCount() const { return m_physicsSystem.GetContacts().size(); }
         bool SaveSceneToFile(const std::string& scenePath);
         void RequestSceneLoad(const std::string& scenePath, bool updateScenePath = true);
+        ScriptSystem& Scripts() { return m_scripts; }
+        void SetScriptPlay(bool enabled);
+        static std::filesystem::path ResolveAssetsRoot(const std::string& scenePath);
         bool IsSceneLoading() const { return m_pendingScene != nullptr; }
         const std::string& GetScenePath() const { return m_scenePath; }
         std::optional<bool> ApplyPendingSceneLoad();
@@ -68,6 +72,8 @@ namespace UwU_Engine
         std::shared_ptr<IGameState>    m_pendingPush;
 
         World        m_world;
+        ScriptSystem m_scripts;
+        bool m_scriptPlay = false;
         RenderSystem m_renderSystem;
         PhysicsSystem m_physicsSystem;
         bool m_parallelPhysics = true;

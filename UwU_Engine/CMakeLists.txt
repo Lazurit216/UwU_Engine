@@ -41,8 +41,9 @@ foreach(SOURCE_FILE ${ENGINE_SOURCES})
 endforeach()
 
 target_include_directories(UwU_Engine PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
-target_compile_definitions(UwU_Engine PRIVATE UWU_BUILD_DLL UWU_PLATFORM_WINDOWS NOMINMAX)
-target_link_libraries(UwU_Engine PRIVATE shell32 enkiTS)
+target_compile_definitions(UwU_Engine PRIVATE UWU_BUILD_DLL UWU_PLATFORM_WINDOWS NOMINMAX SOL_ALL_SAFETIES_ON=1)
+target_link_libraries(UwU_Engine PRIVATE shell32 enkiTS uwu_lua)
+target_include_directories(UwU_Engine PRIVATE "${CMAKE_SOURCE_DIR}/ExternalLibs/sol2 v3.3.0/include")
 
 if(UWU_ENABLE_TRACY)
     target_link_libraries(UwU_Engine PRIVATE Tracy::TracyClient)

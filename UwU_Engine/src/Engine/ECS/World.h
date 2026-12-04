@@ -77,10 +77,14 @@ namespace UwU_Engine
 
         EntityId CreateEntity()
         {
-            EntityId entity = m_nextEntity++;
-            m_alive.insert(entity);
+            const EntityId entity = ReserveEntity();
+            ActivateReserved(entity);
             return entity;
         }
+
+        // A deferred spawn may abandon an ID. Never reuse it within this world.
+        EntityId ReserveEntity() { return m_nextEntity++; }
+        void ActivateReserved(EntityId entity) { m_alive.insert(entity); }
 
         void DestroyEntity(EntityId entity)
         {

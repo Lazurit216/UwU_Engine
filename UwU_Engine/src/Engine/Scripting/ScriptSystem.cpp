@@ -1,0 +1,338 @@
+#include "uwupch.h"
+#include "ScriptSystem.h"
+#include "ScriptModule.h"
+#include "Engine/ECS/Components.h"
+#include "Engine/ECS/SceneSerializer.h"
+#include "Engine/Input/InputManager.h"
+#include "Engine/Jobs/JobSystem.h"
+#include "Engine/Profiling.h"
+
+namespace UwU_Engine
+{
+    using namespace Scripting;
+    namespace fs = std::filesystem;
+
+    namespace
+    {
+        struct Prepared
+        {
+            std::map<std::string, std::string> sources;
+            std::string error;
+        };
+
+        void Prepare(const fs::path& root, Prepared& result)
+        {
+            UWU_PROFILE_ZONE("Lua reload prepare");
+            try
+            {
+                sol::state compiler;
+                if (!fs::exists(root / "Scripts")) return;
+                for (const auto& item : fs::recursive_directory_iterator(root / "Scripts"))
+                {
+                    if (!item.is_regular_file() || item.path().extension() != ".lua") continue;
+                    const auto path = item.path().lexically_relative(root).generic_string();
+                    std::ifstream file(item.path(), std::ios::binary);
+                    if (!file) throw std::runtime_error("cannot open " + path);
+                    std::string source(std::istreambuf_iterator<char>(file), {});
+                    auto chunk = compiler.load(source, "@" + path, sol::load_mode::text);
+                    if (!chunk.valid()) throw std::runtime_error(chunk.get<sol::error>().what());
+                    result.sources.emplace(path, std::move(source));
+                }
+            }
+            catch (const std::exception& e) { result.error = e.what(); }
+        }
+
+        Vector3 ReadPosition(sol::table position)
+        {
+            Vector3 p{position.get<float>("x"), position.get<float>("y"), position.get<float>("z")};
+            if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z))
+                throw std::runtime_error("invalid position");
+            return p;
+        }
+
+        void RemoveEntity(World& world, EntityId id)
+        {
+            if (auto* h = world.GetComponent<HierarchyComponent>(id))
+            {
+                if (auto* parent = world.GetComponent<HierarchyComponent>(h->parent)) std::erase(parent->children, id);
+                for (auto child : h->children)
+                    if (auto* link = world.GetComponent<HierarchyComponent>(child)) link->parent = kInvalidEntity;
+            }
+            world.DestroyEntity(id);
+        }
+    }
+
+    struct ScriptSystem::Impl
+    {
+        struct Spawn { EntityId id; SceneAsset prefab; Vector3 position; };
+        fs::path root;
+        std::wstring shader;
+        std::unique_ptr<Runtime> active;
+        World* world = nullptr;
+        const InputManager* input = nullptr;
+        uint64_t generation = 1;
+        std::unordered_set<EntityId> spawned;
+        std::vector<Spawn> spawns;
+        std::vector<EntityId> removals;
+        std::string status, gameText;
+
+        // The job owns only its result and a root path. Replacing this pointer invalidates
+        // the old request, even if that job finishes after a scene change or shutdown.
+        std::shared_ptr<Prepared> pending;
+        JobSystem::Handle job;
+        bool preserve = true;
+
+        bool Alive(Handle handle) const
+        {
+            return world && generation == handle.generation && world->IsAlive(handle.id);
+        }
+
+        void Bind(Runtime& runtime)
+        {
+            auto& ctx = runtime.context;
+            ctx.set_function("is_alive", [this](Handle h) { return Alive(h); });
+            ctx.set_function("get_position", [this](Handle h) -> sol::object {
+                auto& lua = active->lua;
+                auto* t = Alive(h) ? world->GetComponent<TransformComponent>(h.id) : nullptr;
+                if (!t) return sol::make_object(lua, sol::nil);
+                return lua.create_table_with("x", t->x, "y", t->y, "z", t->z);
+            });
+            ctx.set_function("set_position", [this](Handle h, sol::table position) {
+                auto* t = Alive(h) ? world->GetComponent<TransformComponent>(h.id) : nullptr;
+                if (!t) return false;
+                auto p = ReadPosition(position);
+                t->x = p.x; t->y = p.y; t->z = p.z;
+                return true;
+            });
+            ctx.set_function("input_pressed", [this](const std::string& action) {
+                return input && input->IsActionPressed(action);
+            });
+            ctx.set_function("find_nearby", [this](sol::table origin, double radius, const std::string& tag) {
+                const auto p = ReadPosition(origin);
+                if (!(radius >= 0) || !std::isfinite(radius)) throw std::runtime_error("invalid query radius");
+                std::vector<std::pair<double, EntityId>> hits;
+                world->ForEach<TagComponent, TransformComponent>([&](EntityId id, const TagComponent& t, const TransformComponent& pos) {
+                    if (t.name != tag) return;
+                    const double x = pos.x - p.x, y = pos.y - p.y, z = pos.z - p.z;
+                    const double distance = x*x + y*y + z*z;
+                    if (distance <= radius*radius) hits.emplace_back(distance, id);
+                });
+                std::sort(hits.begin(), hits.end());
+                auto list = active->lua.create_table();
+                for (const auto& hit : hits) list.add(Handle{hit.second, generation});
+                return list;
+            });
+            ctx.set_function("spawn_prefab", [this](const std::string& name, sol::table position) -> sol::object {
+                const auto p = ReadPosition(position);
+                try
+                {
+                    fs::path path(name);
+                    if (path.empty() || path.has_root_path() || *path.begin() != "Prefabs"
+                        || path.lexically_normal() != path || path.extension() != ".json")
+                        throw std::runtime_error("expected Prefabs/*.json");
+                    std::optional<ScriptComponent> script;
+                    auto prefab = SceneSerializer::ReadPrefab(root / path, script);
+                    if (script) active->Validate(*script);
+                    const auto id = world->ReserveEntity();
+                    spawns.push_back({id, std::move(prefab), p});
+                    return sol::make_object(active->lua, Handle{id, generation});
+                }
+                catch (const std::exception& e)
+                {
+                    UWU_ENGINE_ERROR("[Lua] prefab '{}': {}", name, e.what());
+                    return sol::make_object(active->lua, sol::nil);
+                }
+            });
+            ctx.set_function("destroy", [this](Handle h) {
+                const bool reserved = h.generation == generation && std::any_of(spawns.begin(), spawns.end(),
+                    [&](const Spawn& s) { return s.id == h.id; });
+                if (!Alive(h) && !reserved) return false;
+                removals.push_back(h.id);
+                return true;
+            });
+            ctx.set_function("set_text", [this](const std::string& text) { gameText = text; });
+        }
+
+        void Flush()
+        {
+            for (const auto& s : spawns)
+            {
+                SceneSerializer::ApplyPrefab(*world, s.id, s.prefab, shader);
+                auto& t = *world->GetComponent<TransformComponent>(s.id);
+                t.x = s.position.x; t.y = s.position.y; t.z = s.position.z;
+                spawned.insert(s.id);
+            }
+            for (auto id : removals)
+            {
+                RemoveEntity(*world, id);
+                spawned.erase(id);
+            }
+        }
+
+        void Tick(EntityId id, const ScriptComponent& script, float dt)
+        {
+            auto [it, added] = active->instances.try_emplace(id);
+            auto& instance = it->second;
+            if (instance.disabled) return;
+            try
+            {
+                if (added) instance = active->MakeInstance(script, {id, generation});
+                auto& module = active->modules.at(instance.module);
+                auto result = instance.started ? module.update(active->context, instance.self, dt)
+                    : module.start(active->context, instance.self);
+                if (!result.valid()) throw std::runtime_error(result.get<sol::error>().what());
+                instance.started = true;
+                Flush();
+            }
+            catch (const std::exception& e)
+            {
+                instance.disabled = true;
+                UWU_ENGINE_ERROR("[Lua] {} entity {} disabled: {}", script.module, id, e.what());
+            }
+            spawns.clear();
+            removals.clear();
+        }
+
+        void Publish(World* scene)
+        {
+            UWU_PROFILE_ZONE("Lua reload apply");
+            auto result = std::move(pending);
+            job.reset();
+            std::string path;
+            try
+            {
+                if (!result->error.empty()) throw std::runtime_error(result->error);
+                auto candidate = std::make_unique<Runtime>();
+                for (const auto& [name, source] : result->sources)
+                {
+                    path = name;
+                    candidate->Load(name, source);
+                }
+                Bind(*candidate);
+                if (scene) scene->ForEach<ScriptComponent>([&](EntityId id, const ScriptComponent& script) {
+                    path = script.module;
+                    if (world && !preserve && spawned.contains(id)) return;
+                    candidate->Validate(script);
+                    if (!world || !preserve) return;
+                    const auto old = active->instances.find(id);
+                    if (old == active->instances.end()) return;
+                    auto next = candidate->MakeInstance(script, {id, generation});
+                    if (old->second.module == script.module)
+                        candidate->Migrate(next, old->second, active->modules.at(script.module));
+                    candidate->instances.emplace(id, std::move(next));
+                });
+                if (world && !preserve)
+                {
+                    UWU_ENGINE_INFO("[Lua] restart: removing {} spawned entities", spawned.size());
+                    for (auto id : spawned) RemoveEntity(*world, id);
+                    spawned.clear();
+                    ++generation;
+                    gameText.clear();
+                }
+                active.swap(candidate);
+                status = std::format("Loaded {} modules from {}", active->modules.size(), (root / "Scripts").string());
+                UWU_ENGINE_INFO("[Lua] {}", status);
+            }
+            catch (const std::exception& e)
+            {
+                status = std::format("Reload failed in {} ({}): {}", (root / "Scripts").string(), path, e.what());
+                UWU_ENGINE_ERROR("[Lua] {}", status);
+            }
+        }
+    };
+
+    ScriptSystem::ScriptSystem() = default;
+    ScriptSystem::~ScriptSystem() = default;
+
+    void ScriptSystem::Initialize(const fs::path& root, const std::wstring& shader)
+    {
+        m_impl = std::make_unique<Impl>();
+        m_impl->root = fs::absolute(root).lexically_normal();
+        m_impl->shader = shader;
+        m_impl->active = std::make_unique<Runtime>();
+        RequestReload(nullptr);
+        m_impl->Publish(nullptr);
+    }
+
+    void ScriptSystem::CancelReload()
+    {
+        if (m_impl->pending) m_impl->status = "Reload cancelled";
+        m_impl->pending.reset();
+        m_impl->job.reset();
+    }
+
+    void ScriptSystem::Shutdown() { m_impl.reset(); }
+
+    void ScriptSystem::EndPlay()
+    {
+        CancelReload();
+        m_impl->active->instances.clear();
+        m_impl->spawned.clear();
+        m_impl->gameText.clear();
+        m_impl->world = nullptr;
+        ++m_impl->generation;
+    }
+
+    bool ScriptSystem::ValidateScene(const SceneAsset& scene) const
+    {
+        try
+        {
+            for (const auto& script : SceneSerializer::Scripts(scene)) m_impl->active->Validate(script);
+            return true;
+        }
+        catch (const std::exception& e)
+        {
+            UWU_ENGINE_ERROR("[Lua] Invalid scene behavior: {}", e.what());
+            return false;
+        }
+    }
+
+    void ScriptSystem::BeginPlay(World& world)
+    {
+        m_impl->world = &world;
+    }
+
+    void ScriptSystem::Update(World& world, const InputManager* input, float dt)
+    {
+        UWU_PROFILE_ZONE("Lua tick");
+        if (m_impl->world != &world) return;
+        if (!world.ComponentCount<ScriptComponent>())
+        {
+            m_impl->active->instances.clear();
+            return;
+        }
+        m_impl->input = input;
+        std::vector<EntityId> ids;
+        world.ForEach<ScriptComponent>([&](EntityId id, const auto&) { ids.push_back(id); });
+        std::sort(ids.begin(), ids.end());
+        for (auto id : ids)
+            if (const auto* script = world.GetComponent<ScriptComponent>(id)) m_impl->Tick(id, *script, dt);
+        std::erase_if(m_impl->active->instances, [&](const auto& item) { return !world.HasComponent<ScriptComponent>(item.first); });
+        m_impl->input = nullptr;
+    }
+
+    void ScriptSystem::RequestReload(JobSystem* jobs, bool preserveState)
+    {
+        auto result = std::make_shared<Prepared>();
+        m_impl->preserve = preserveState;
+        m_impl->pending = result;
+        m_impl->status = "Preparing " + (m_impl->root / "Scripts").string();
+        auto task = [root = m_impl->root, result] { Prepare(root, *result); };
+        if (jobs) m_impl->job = jobs->Submit(std::move(task));
+        else { m_impl->job.reset(); task(); }
+    }
+
+    void ScriptSystem::ApplyPendingReload(World& world)
+    {
+        if (m_impl->pending && JobSystem::IsComplete(m_impl->job)) m_impl->Publish(&world);
+    }
+
+    const ScriptSchema* ScriptSystem::Schema(const std::string& module) const
+    {
+        auto it = m_impl->active->modules.find(module);
+        return it == m_impl->active->modules.end() ? nullptr : &it->second.fields;
+    }
+
+    const std::string& ScriptSystem::Status() const { return m_impl->status; }
+    const std::string& ScriptSystem::GameText() const { return m_impl->gameText; }
+}

@@ -12,6 +12,7 @@ namespace UwU_Engine
     struct SceneDocument
     {
         nlohmann::json entities;
+        std::vector<ScriptComponent> scripts;
     };
 
     namespace
@@ -223,222 +224,89 @@ namespace UwU_Engine
             return path.string();
         }
 
-        void RebuildHierarchyChildren(World& world)
+        ScriptComponent ReadScript(const Json& node)
         {
-            std::vector<std::pair<EntityId, EntityId>> links;
-
-            world.ForEach<HierarchyComponent>(
-                [&links, &world](EntityId entity, HierarchyComponent& hierarchy)
+            ScriptComponent script;
+            script.module = node.at("module").get<std::string>();
+            const std::filesystem::path path(script.module);
+            if (path.has_root_path() || path.extension() != ".lua" || path.lexically_normal().generic_string() != script.module
+                || *path.begin() != "Scripts")
+                throw std::runtime_error("expected an Assets-relative Scripts/*.lua module: " + script.module);
+            if (auto fields = node.find("fields"); fields != node.end())
+            {
+                if (!fields->is_object()) throw std::runtime_error("script fields must be an object");
+                for (const auto& [name, value] : fields->items())
                 {
-                    hierarchy.children.clear();
-
-                    if (hierarchy.parent == kInvalidEntity || !world.IsAlive(hierarchy.parent))
-                        return;
-
-                    links.emplace_back(hierarchy.parent, entity);
-                });
-
-            for (const auto& [parent, child] : links)
-            {
-                auto* parentHierarchy = world.GetComponent<HierarchyComponent>(parent);
-                if (!parentHierarchy)
-                    parentHierarchy = &world.AddComponent<HierarchyComponent>(parent);
-
-                parentHierarchy->children.push_back(child);
-            }
-        }
-    }
-
-    bool SceneSerializer::Save(World& world, const std::string& filePath) const
-    {
-        const std::filesystem::path path(filePath);
-        if (path.has_parent_path())
-            std::filesystem::create_directories(path.parent_path());
-
-        Json root;
-        root["version"] = 1;
-        root["entities"] = Json::array();
-
-        const auto entities = world.GetEntities();
-        for (EntityId entity : entities)
-        {
-            Json node;
-            node["id"] = entity;
-
-            if (const auto* tag = world.GetComponent<TagComponent>(entity))
-                node["tag"] = Json{ { "name", tag->name } };
-
-            if (const auto* transform = world.GetComponent<TransformComponent>(entity))
-                node["transform"] = WriteTransform(*transform);
-
-            if (const auto* spin = world.GetComponent<SpinComponent>(entity))
-                node["spin"] = Json{ { "degreesPerSecondZ", spin->degreesPerSecondZ } };
-
-            if (const auto* mesh = world.GetComponent<MeshRendererComponent>(entity))
-            {
-                const Color4 color = mesh->material.baseColor;
-                node["meshRenderer"] = Json{
-                    { "primitive", PrimitiveToString(mesh->mesh.primitive) },
-                    { "meshPath", mesh->meshResourcePath.empty() ? mesh->mesh.sourcePath : mesh->meshResourcePath },
-                    { "materialPath", mesh->materialResourcePath },
-                    { "shaderPath", NarrowPath(mesh->material.shaderPath) },
-                    { "texturePath", mesh->material.texturePath },
-                    { "color", Json::array({ color.r, color.g, color.b, color.a }) }
-                };
-            }
-
-            if (const auto* hierarchy = world.GetComponent<HierarchyComponent>(entity))
-            {
-                node["hierarchy"] = Json{
-                    { "parent", hierarchy->parent },
-                    { "children", hierarchy->children }
-                };
-            }
-
-            if (const auto* camera = world.GetComponent<CameraComponent>(entity))
-            {
-                node["camera"] = Json{
-                    { "primary", camera->primary },
-                    { "orthographic", camera->orthographic },
-                    { "zoom", camera->zoom },
-                    { "viewHalfWidth", camera->viewHalfWidth },
-                    { "viewHalfHeight", camera->viewHalfHeight },
-                    { "fovYRadians", camera->fovYRadians },
-                    { "nearPlane", camera->nearPlane },
-                    { "farPlane", camera->farPlane },
-                    { "moveSpeed", camera->moveSpeed },
-                    { "zoomSpeed", camera->zoomSpeed },
-                    { "rotateSpeed", camera->rotateSpeed }
-                };
-            }
-
-            if (const auto* rigidbody = world.GetComponent<RigidbodyComponent>(entity))
-            {
-                node["rigidbody"] = Json{
-                    { "velocity", WriteVector3(rigidbody->velocity) },
-                    { "acceleration", WriteVector3(rigidbody->acceleration) },
-                    { "mass", rigidbody->mass },
-                    { "useGravity", rigidbody->useGravity },
-                    { "isStatic", rigidbody->isStatic },
-                    { "linearDamping", rigidbody->linearDamping }
-                };
-            }
-
-            if (const auto* collider = world.GetComponent<ColliderComponent>(entity))
-            {
-                node["collider"] = Json{
-                    { "type", ColliderTypeToString(collider->type) },
-                    { "halfExtents", WriteVector3(collider->halfExtents) },
-                    { "radius", collider->radius },
-                    { "offset", WriteVector3(collider->offset) },
-                    { "isTrigger", collider->isTrigger },
-                    { "bounciness", collider->bounciness },
-                    { "friction", collider->friction }
-                };
-            }
-
-            if (const auto* controller = world.GetComponent<PlayerControllerComponent>(entity))
-            {
-                node["playerController"] = Json{
-                    { "moveSpeed", controller->moveSpeed },
-                    { "jumpSpeed", controller->jumpSpeed }
-                };
-            }
-
-            root["entities"].push_back(std::move(node));
-        }
-
-        std::ofstream out(filePath, std::ios::trunc);
-        if (!out.is_open())
-        {
-            UWU_ENGINE_WARN("[SceneSerializer] Cannot open '{}' for writing", filePath);
-            return false;
-        }
-
-        out << root.dump(2) << '\n';
-        UWU_ENGINE_INFO("[SceneSerializer] Saved scene to '{}'", filePath);
-        return true;
-    }
-
-    bool SceneSerializer::Read(const std::string& filePath, SceneAsset& scene, std::string& error)
-    {
-        UWU_PROFILE_ZONE("Read and parse scene");
-        std::ifstream file(filePath);
-        if (!file.is_open())
-        {
-            error = "cannot open scene file";
-            return false;
-        }
-
-        Json root = Json::parse(file);
-        auto entities = root.is_object() ? root.find("entities") : root.end();
-        if (entities == root.end() || !entities->is_array())
-        {
-            error = "scene has no entities array";
-            return false;
-        }
-
-        using PathCache = std::unordered_map<std::string, std::string>;
-        PathCache meshes, textures, materials, shaders;
-        std::unordered_set<EntityId> ids;
-        for (Json& entity : *entities)
-        {
-            const auto id = ReadEntityId(entity, "id", static_cast<EntityId>(ids.size() + 1));
-            if (!entity.is_object() || id == kInvalidEntity || !ids.insert(id).second)
-            {
-                error = "scene contains an invalid or duplicate entity ID";
-                return false;
-            }
-            entity["id"] = id;
-            auto mesh = entity.find("meshRenderer");
-            if (mesh == entity.end() || !mesh->is_object())
-                continue;
-
-            auto resolve = [&](const char* key, PathCache& cache, std::vector<std::string>& paths)
-            {
-                const auto path = ReadString(*mesh, key);
-                if (path.empty())
-                    return;
-                auto [entry, inserted] = cache.try_emplace(path);
-                if (inserted)
-                {
-                    entry->second = ResolveSceneAssetPath(filePath, path);
-                    paths.push_back(entry->second);
+                    if (value.is_number()) script.fields[name] = value.get<double>();
+                    else if (value.is_boolean()) script.fields[name] = value.get<bool>();
+                    else if (value.is_string()) script.fields[name] = value.get<std::string>();
+                    else throw std::runtime_error(script.module + ": invalid field " + name);
                 }
-                (*mesh)[key] = entry->second;
+            }
+            return script;
+        }
+
+        // Scenes retain their historical defaults. A prefab is a single spawn transaction,
+        // so diagnose misspelled components and malformed values before it enters the queue.
+        void ValidatePrefabNode(const Json& node)
+        {
+            using Keys = std::unordered_set<std::string>;
+            static const std::unordered_map<std::string, Keys> members = {
+                {"tag", {"name"}},
+                {"transform", {"x","y","z","scaleX","scaleY","scaleZ","rotationX","rotationY","rotationZ"}},
+                {"spin", {"degreesPerSecondZ"}},
+                {"meshRenderer", {"primitive","meshPath","texturePath","materialPath","shaderPath","color"}},
+                {"camera", {"primary","orthographic","zoom","viewHalfWidth","viewHalfHeight","fovYRadians",
+                    "nearPlane","farPlane","moveSpeed","zoomSpeed","rotateSpeed"}},
+                {"rigidbody", {"velocity","acceleration","mass","useGravity","isStatic","linearDamping"}},
+                {"collider", {"type","halfExtents","radius","offset","isTrigger","bounciness","friction"}},
+                {"playerController", {"moveSpeed","jumpSpeed"}},
+                {"script", {"module","fields"}}
             };
-            resolve("meshPath", meshes, scene.meshes);
-            resolve("texturePath", textures, scene.textures);
-            resolve("materialPath", materials, scene.materials);
-            resolve("shaderPath", shaders, scene.shaders);
+            static const Keys strings{"name","primitive","meshPath","texturePath","materialPath","shaderPath","type","module"};
+            static const Keys flags{"primary","orthographic","useGravity","isStatic","isTrigger"};
+            static const Keys vectors{"color","velocity","acceleration","halfExtents","offset"};
+            auto numeric = [](const Json& n) { return n.is_number() && std::isfinite(n.get<float>()); };
+            for (const auto& [component, values] : node.items())
+            {
+                if (component == "id") continue;
+                auto membersIt = members.find(component);
+                if (membersIt == members.end() || !values.is_object())
+                    throw std::runtime_error("invalid prefab component: " + component);
+                for (const auto& [key, value] : values.items())
+                {
+                    bool valid = membersIt->second.contains(key);
+                    if (valid)
+                    {
+                        if (strings.contains(key)) valid = value.is_string();
+                        else if (flags.contains(key)) valid = value.is_boolean();
+                        else if (vectors.contains(key))
+                            valid = value.is_array() && value.size() == (key == "color" ? 4 : 3)
+                                && std::all_of(value.begin(), value.end(), numeric);
+                        else if (key == "fields") valid = value.is_object();
+                        else valid = numeric(value);
+                    }
+                    if (!valid) throw std::runtime_error("invalid prefab property: " + component + "." + key);
+                }
+                if (component == "meshRenderer" && values.contains("primitive"))
+                {
+                    const auto name = values.at("primitive").get<std::string>();
+                    if (name != PrimitiveToString(PrimitiveFromString(name)))
+                        throw std::runtime_error("unknown mesh primitive: " + name);
+                }
+                if (component == "collider" && values.contains("type"))
+                {
+                    const auto name = values.at("type").get<std::string>();
+                    if (name != ColliderTypeToString(ColliderTypeFromString(name)))
+                        throw std::runtime_error("unknown collider type: " + name);
+                }
+            }
         }
-        scene.document = std::make_shared<SceneDocument>(SceneDocument{ std::move(*entities) });
-        return true;
-    }
 
-    bool SceneSerializer::Apply(World& world, const SceneAsset& scene, const std::wstring& fallbackShaderPath) const
-    {
-        UWU_PROFILE_ZONE("Apply scene to ECS");
-        if (!scene.document)
-            return false;
-
-        const auto& entities = scene.document->entities;
-
-        world.Clear();
-
-        std::unordered_map<EntityId, EntityId> remap;
-        remap.reserve(entities.size());
-        for (const auto& node : entities)
+        void ApplyComponents(World& world, EntityId entity, const Json& node, const std::wstring& fallbackShaderPath)
         {
-            const auto oldId = node.at("id").get<EntityId>();
-            remap[oldId] = world.CreateEntity();
-        }
-
-        for (const auto& node : entities)
-        {
-            const auto oldId = node.at("id").get<EntityId>();
-            const EntityId entity = remap.at(oldId);
-
+            if (node.contains("script"))
+                world.AddComponent<ScriptComponent>(entity, ReadScript(node.at("script")));
             const Json* tag = FindMember(node, "tag");
             if (tag && tag->is_object())
                 world.AddComponent<TagComponent>(entity, TagComponent{ ReadString(*tag, "name", "Entity") });
@@ -542,6 +410,276 @@ namespace UwU_Engine
                 component.jumpSpeed = ReadFloat(*playerController, "jumpSpeed", 3.0f);
                 world.AddComponent<PlayerControllerComponent>(entity, component);
             }
+        }
+
+        void RebuildHierarchyChildren(World& world)
+        {
+            std::vector<std::pair<EntityId, EntityId>> links;
+
+            world.ForEach<HierarchyComponent>(
+                [&links, &world](EntityId entity, HierarchyComponent& hierarchy)
+                {
+                    hierarchy.children.clear();
+
+                    if (hierarchy.parent == kInvalidEntity || !world.IsAlive(hierarchy.parent))
+                        return;
+
+                    links.emplace_back(hierarchy.parent, entity);
+                });
+
+            for (const auto& [parent, child] : links)
+            {
+                auto* parentHierarchy = world.GetComponent<HierarchyComponent>(parent);
+                if (!parentHierarchy)
+                    parentHierarchy = &world.AddComponent<HierarchyComponent>(parent);
+
+                parentHierarchy->children.push_back(child);
+            }
+        }
+    }
+
+    bool SceneSerializer::Save(World& world, const std::string& filePath) const
+    {
+        const std::filesystem::path path(filePath);
+        if (path.has_parent_path())
+            std::filesystem::create_directories(path.parent_path());
+
+        Json root;
+        root["version"] = 1;
+        root["entities"] = Json::array();
+
+        const auto entities = world.GetEntities();
+        for (EntityId entity : entities)
+        {
+            Json node;
+            node["id"] = entity;
+            if (const auto* script = world.GetComponent<ScriptComponent>(entity))
+            {
+                Json fields = Json::object();
+                for (auto& [name, value] : script->fields)
+                    std::visit([&](const auto& v) { fields[name] = v; }, value);
+                node["script"] = { { "module", script->module }, { "fields", std::move(fields) } };
+            }
+
+            if (const auto* tag = world.GetComponent<TagComponent>(entity))
+                node["tag"] = Json{ { "name", tag->name } };
+
+            if (const auto* transform = world.GetComponent<TransformComponent>(entity))
+                node["transform"] = WriteTransform(*transform);
+
+            if (const auto* spin = world.GetComponent<SpinComponent>(entity))
+                node["spin"] = Json{ { "degreesPerSecondZ", spin->degreesPerSecondZ } };
+
+            if (const auto* mesh = world.GetComponent<MeshRendererComponent>(entity))
+            {
+                const Color4 color = mesh->material.baseColor;
+                node["meshRenderer"] = Json{
+                    { "primitive", PrimitiveToString(mesh->mesh.primitive) },
+                    { "meshPath", mesh->meshResourcePath.empty() ? mesh->mesh.sourcePath : mesh->meshResourcePath },
+                    { "materialPath", mesh->materialResourcePath },
+                    { "shaderPath", NarrowPath(mesh->material.shaderPath) },
+                    { "texturePath", mesh->material.texturePath },
+                    { "color", Json::array({ color.r, color.g, color.b, color.a }) }
+                };
+            }
+
+            if (const auto* hierarchy = world.GetComponent<HierarchyComponent>(entity))
+            {
+                node["hierarchy"] = Json{
+                    { "parent", hierarchy->parent },
+                    { "children", hierarchy->children }
+                };
+            }
+
+            if (const auto* camera = world.GetComponent<CameraComponent>(entity))
+            {
+                node["camera"] = Json{
+                    { "primary", camera->primary },
+                    { "orthographic", camera->orthographic },
+                    { "zoom", camera->zoom },
+                    { "viewHalfWidth", camera->viewHalfWidth },
+                    { "viewHalfHeight", camera->viewHalfHeight },
+                    { "fovYRadians", camera->fovYRadians },
+                    { "nearPlane", camera->nearPlane },
+                    { "farPlane", camera->farPlane },
+                    { "moveSpeed", camera->moveSpeed },
+                    { "zoomSpeed", camera->zoomSpeed },
+                    { "rotateSpeed", camera->rotateSpeed }
+                };
+            }
+
+            if (const auto* rigidbody = world.GetComponent<RigidbodyComponent>(entity))
+            {
+                node["rigidbody"] = Json{
+                    { "velocity", WriteVector3(rigidbody->velocity) },
+                    { "acceleration", WriteVector3(rigidbody->acceleration) },
+                    { "mass", rigidbody->mass },
+                    { "useGravity", rigidbody->useGravity },
+                    { "isStatic", rigidbody->isStatic },
+                    { "linearDamping", rigidbody->linearDamping }
+                };
+            }
+
+            if (const auto* collider = world.GetComponent<ColliderComponent>(entity))
+            {
+                node["collider"] = Json{
+                    { "type", ColliderTypeToString(collider->type) },
+                    { "halfExtents", WriteVector3(collider->halfExtents) },
+                    { "radius", collider->radius },
+                    { "offset", WriteVector3(collider->offset) },
+                    { "isTrigger", collider->isTrigger },
+                    { "bounciness", collider->bounciness },
+                    { "friction", collider->friction }
+                };
+            }
+
+            if (const auto* controller = world.GetComponent<PlayerControllerComponent>(entity))
+            {
+                node["playerController"] = Json{
+                    { "moveSpeed", controller->moveSpeed },
+                    { "jumpSpeed", controller->jumpSpeed }
+                };
+            }
+
+            root["entities"].push_back(std::move(node));
+        }
+
+        std::ofstream out(filePath, std::ios::trunc);
+        if (!out.is_open())
+        {
+            UWU_ENGINE_WARN("[SceneSerializer] Cannot open '{}' for writing", filePath);
+            return false;
+        }
+
+        out << root.dump(2) << '\n';
+        out.close();
+        if (!out) { UWU_ENGINE_ERROR("[SceneSerializer] Failed to write {}", filePath); return false; }
+        UWU_ENGINE_INFO("[SceneSerializer] Saved scene to '{}'", filePath);
+        return true;
+    }
+
+    bool SceneSerializer::Read(const std::string& filePath, SceneAsset& scene, std::string& error)
+    {
+        UWU_PROFILE_ZONE("Read and parse scene");
+        std::ifstream file(filePath);
+        if (!file.is_open())
+        {
+            error = "cannot open scene file";
+            return false;
+        }
+
+        Json root = Json::parse(file);
+        auto entities = root.is_object() ? root.find("entities") : root.end();
+        if (entities == root.end() || !entities->is_array())
+        {
+            error = "scene has no entities array";
+            return false;
+        }
+
+        using PathCache = std::unordered_map<std::string, std::string>;
+        PathCache meshes, textures, materials, shaders;
+        std::unordered_set<EntityId> ids;
+        std::vector<ScriptComponent> scripts;
+        for (Json& entity : *entities)
+        {
+            const auto id = ReadEntityId(entity, "id", static_cast<EntityId>(ids.size() + 1));
+            if (!entity.is_object() || id == kInvalidEntity || !ids.insert(id).second)
+            {
+                error = "scene contains an invalid or duplicate entity ID";
+                return false;
+            }
+            if (entity.contains("script"))
+            {
+                try { scripts.push_back(ReadScript(entity.at("script"))); }
+                catch (const std::exception& e) { error = e.what(); return false; }
+            }
+            entity["id"] = id;
+            auto mesh = entity.find("meshRenderer");
+            if (mesh == entity.end() || !mesh->is_object())
+                continue;
+
+            auto resolve = [&](const char* key, PathCache& cache, std::vector<std::string>& paths)
+            {
+                const auto path = ReadString(*mesh, key);
+                if (path.empty())
+                    return;
+                auto [entry, inserted] = cache.try_emplace(path);
+                if (inserted)
+                {
+                    entry->second = ResolveSceneAssetPath(filePath, path);
+                    paths.push_back(entry->second);
+                }
+                (*mesh)[key] = entry->second;
+            };
+            resolve("meshPath", meshes, scene.meshes);
+            resolve("texturePath", textures, scene.textures);
+            resolve("materialPath", materials, scene.materials);
+            resolve("shaderPath", shaders, scene.shaders);
+        }
+        scene.document = std::make_shared<SceneDocument>(SceneDocument{ std::move(*entities), std::move(scripts) });
+        return true;
+    }
+
+    const std::vector<ScriptComponent>& SceneSerializer::Scripts(const SceneAsset& scene)
+    {
+        return scene.document->scripts;
+    }
+
+    SceneAsset SceneSerializer::ReadPrefab(const std::filesystem::path& path, std::optional<ScriptComponent>& script)
+    {
+        SceneAsset scene;
+        std::string error;
+        if (!Read(path.string(), scene, error)) throw std::runtime_error(error);
+        const auto& nodes = scene.document->entities;
+        if (nodes.size() != 1) throw std::runtime_error("prefab must contain exactly one entity");
+        const auto& node = nodes.front();
+        if (node.contains("hierarchy")) throw std::runtime_error("single-entity prefab cannot contain hierarchy links");
+        if (!node.contains("transform")) throw std::runtime_error("spawned prefab requires a transform");
+        ValidatePrefabNode(node);
+        if (!scene.document->scripts.empty()) script = scene.document->scripts.front();
+        else script.reset();
+        return scene;
+    }
+
+    void SceneSerializer::ApplyPrefab(World& world, EntityId reserved, const SceneAsset& prefab,
+        const std::wstring& fallbackShaderPath)
+    {
+        try
+        {
+            ApplyComponents(world, reserved, prefab.document->entities.front(), fallbackShaderPath);
+            world.ActivateReserved(reserved);
+        }
+        catch (...)
+        {
+            world.DestroyEntity(reserved);
+            throw;
+        }
+    }
+
+    bool SceneSerializer::Apply(World& world, const SceneAsset& scene, const std::wstring& fallbackShaderPath) const
+    {
+        UWU_PROFILE_ZONE("Apply scene to ECS");
+        if (!scene.document)
+            return false;
+
+        const auto& entities = scene.document->entities;
+
+        world.Clear();
+
+        std::unordered_map<EntityId, EntityId> remap;
+        remap.reserve(entities.size());
+        for (const auto& node : entities)
+        {
+            const auto oldId = node.at("id").get<EntityId>();
+            remap[oldId] = world.CreateEntity();
+        }
+
+        for (const auto& node : entities)
+        {
+            const auto oldId = node.at("id").get<EntityId>();
+            const EntityId entity = remap.at(oldId);
+
+            ApplyComponents(world, entity, node, fallbackShaderPath);
         }
 
         for (const auto& node : entities)

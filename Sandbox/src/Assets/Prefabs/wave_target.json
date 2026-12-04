@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "entities": [
+    {
+      "id": 1,
+      "tag": {
+        "name": "Wave target"
+      },
+      "transform": {
+        "scaleX": 0.32,
+        "scaleY": 0.32,
+        "scaleZ": 0.32
+      },
+      "meshRenderer": {
+        "primitive": "Cube",
+        "color": [
+          1,
+          0.26,
+          0.12,
+          1
+        ]
+      },
+      "script": {
+        "module": "Scripts/wave_target.lua",
+        "fields": {
+          "speed": 0.75,
+          "arrival": 0.14
+        }
+      }
+    }
+  ]
+}

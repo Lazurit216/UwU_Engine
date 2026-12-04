@@ -64,7 +64,7 @@ namespace UwU_Engine
         void ApplyPendingSceneLoad();
         void OpenAssetFile(const std::filesystem::path& path) const;
         void SelectFirstEntity(World& world);
-        std::filesystem::path ResolveAssetsRoot(const std::string& scenePath) const;
+        void DrawScriptInspector(ScriptComponent& script);
 
     private:
         std::shared_ptr<GameplayState> m_gameplayState;
@@ -80,6 +80,7 @@ namespace UwU_Engine
         };
         std::unordered_map<std::filesystem::path, AssetDirectory> m_assetDirectories;
 
+        std::optional<bool> m_reloadRequest;
         bool m_startInPlay = false;
         bool m_simulationEnabled = false;
         bool m_debugDrawEnabled = true;

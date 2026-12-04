@@ -46,7 +46,20 @@ set(ENKITS_BUILD_EXAMPLES OFF)
 set(ENKITS_BUILD_SHARED OFF)
 add_subdirectory(ExternalLibs/enkiTS-1.12 EXCLUDE_FROM_ALL)
 
+set(LUA_SRC "${CMAKE_SOURCE_DIR}/ExternalLibs/lua-5.4.9/src")
+file(GLOB LUA_CORE CONFIGURE_DEPENDS "${LUA_SRC}/*.c")
+list(REMOVE_ITEM LUA_CORE "${LUA_SRC}/lua.c" "${LUA_SRC}/luac.c")
+add_library(uwu_lua STATIC ${LUA_CORE})
+target_include_directories(uwu_lua PUBLIC "${LUA_SRC}")
+set_target_properties(uwu_lua PROPERTIES FOLDER "ExternalLibs")
+
 add_subdirectory(UwU_Engine)
 add_subdirectory(Sandbox)
+
+add_executable(ScriptingChecks EXCLUDE_FROM_ALL UwU_Engine/tests/ScriptingChecks.cpp)
+target_compile_definitions(ScriptingChecks PRIVATE UWU_PLATFORM_WINDOWS)
+target_link_libraries(ScriptingChecks PRIVATE UwU_Engine)
+set_target_properties(ScriptingChecks PROPERTIES FOLDER "Checks" RUNTIME_OUTPUT_DIRECTORY "${OUTPUT_DIR}/Sandbox")
+add_subdirectory(UwU_Engine/tests/ScriptingEditorChecks EXCLUDE_FROM_ALL)
 
 set_property(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} PROPERTY VS_STARTUP_PROJECT Sandbox)

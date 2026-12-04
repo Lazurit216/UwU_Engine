@@ -139,6 +139,7 @@ namespace UwU_Engine
 			UWU_PROFILE_FRAME();
 		}
 
+		m_stateManager.Shutdown();
 		resources.StopAsyncLoads(m_jobSystem);
 		m_jobSystem.Shutdown();
 		UWU_ENGINE_INFO("[Jobs] Stopped");

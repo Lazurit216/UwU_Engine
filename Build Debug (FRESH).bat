@@ -10,18 +10,7 @@ set "BUILD_DIR=build\Debug"
 set "TRACY=OFF"
 set "OUTPUT_VARIANT=Debug-x64"
 
-choice /C YN /N /M "Enable Tracy profiling? [Y/N] "
-if errorlevel 3 goto :failed
-if errorlevel 2 goto :configure
-if not errorlevel 1 goto :failed
-
-set "BUILD_DIR=build\Debug-Tracy"
-set "TRACY=ON"
-set "OUTPUT_VARIANT=Debug-x64-Tracy"
-
-:configure
-
-echo [1/2] Configuring CMake (Tracy: %TRACY%)...
+echo [1/2] Configuring CMake (Tracy: OFF)...
 cmake -S . -B "%BUILD_DIR%" -G "Visual Studio 18 2026" -A x64 -DUWU_ENABLE_TRACY=%TRACY% --fresh
 if errorlevel 1 goto :failed
 
