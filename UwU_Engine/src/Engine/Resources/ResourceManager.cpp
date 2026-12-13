@@ -57,12 +57,16 @@ namespace UwU_Engine
                 try
                 {
                     T data;
+                    std::error_code ec;
+                    const auto stamp = std::filesystem::last_write_time(path, ec);
+                    resource->m_lastWriteTime = stamp;
                     if (loader(path, data, error))
                     {
-                        resource->SetDataLoaded(std::move(data), std::filesystem::last_write_time(path));
+                        resource->SetDataLoaded(std::move(data), stamp);
                         UWU_ENGINE_INFO("[ResourceManager] Loaded {} '{}'", typeName, path);
                         return;
                     }
+                    if constexpr (std::is_same_v<T, MaterialAsset>) resource->GetData() = std::move(data);
                 }
                 catch (const std::exception& ex)
                 {
@@ -124,9 +128,10 @@ namespace UwU_Engine
         return LoadCached(path, m_shaderCache, ShaderLoader::Load, "shader", LoadMode::Queued);
     }
 
-    std::shared_ptr<Resource<MaterialAsset>> ResourceManager::LoadMaterialAsync(const std::string& path)
+    std::shared_ptr<Resource<MaterialAsset>> ResourceManager::LoadMaterialAsync(const std::string& path, bool refresh)
     {
-        return LoadCached(path, m_materialCache, MaterialLoader::Load, "material", LoadMode::Queued);
+        if (refresh) ++m_materialGeneration;
+        return LoadCached(path, m_materialCache, MaterialLoader::Load, "material", LoadMode::Queued, refresh);
     }
 
     std::shared_ptr<Resource<SceneAsset>> ResourceManager::LoadSceneAsync(const std::string& path, bool refresh)
@@ -150,12 +155,49 @@ namespace UwU_Engine
         std::call_once(resource.m_loadOnce, [&] { resource.MarkFailed(error); });
     }
 
+    void ResourceManager::PollMaterialFiles()
+    {
+        const auto now = std::chrono::steady_clock::now();
+        if (now < m_nextMaterialPoll) return;
+        m_nextMaterialPoll = now + std::chrono::milliseconds(500);
+        auto changed = [](const auto& file, auto stamp)
+        {
+            std::error_code ec;
+            return std::filesystem::last_write_time(file, ec) != stamp;
+        };
+        auto refresh = [&](auto& cache, auto loader, const char* type)
+        {
+            std::vector<std::string> paths;
+            {
+                std::scoped_lock lock(m_cacheMutex);
+                for (const auto& [path, resource] : cache)
+                {
+                    if (resource->IsLoading()) continue;
+                    bool dirty = changed(path, resource->GetLastWriteTime());
+                    if constexpr (std::is_same_v<std::decay_t<decltype(cache)>, Cache<MaterialAsset>>)
+                        for (const auto& [parent, stamp] : resource->GetData().dependencies)
+                            dirty |= changed(parent, stamp);
+                    if (dirty) paths.push_back(path);
+                }
+            }
+            for (const auto& path : paths)
+            {
+                LoadCached(path, cache, loader, type, LoadMode::Queued, true);
+                ++m_materialGeneration;
+            }
+        };
+        refresh(m_materialCache, MaterialLoader::Load, "material");
+        refresh(m_shaderCache, ShaderLoader::Load, "shader");
+        refresh(m_textureCache, TextureLoader::Load, "texture");
+    }
+
     void ResourceManager::PumpAsyncLoads()
     {
         UWU_PROFILE_ZONE("Resource job pump");
         if (!m_jobs)
             return;
 
+        PollMaterialFiles();
         std::erase_if(m_activeLoads, JobSystem::IsComplete);
         while (!m_pendingLoads.empty() && m_activeLoads.size() < m_maxActiveLoads)
         {

@@ -17,26 +17,40 @@ namespace UwU_Engine
         struct Prepared
         {
             std::map<std::string, std::string> sources;
+            std::string readError;
             std::string error;
+            bool unchanged = false;
         };
 
-        void Prepare(const fs::path& root, Prepared& result)
+        void Prepare(const fs::path& root, Prepared& result, const Prepared* previous)
         {
             UWU_PROFILE_ZONE("Lua reload prepare");
             try
             {
-                sol::state compiler;
-                if (!fs::exists(root / "Scripts")) return;
-                for (const auto& item : fs::recursive_directory_iterator(root / "Scripts"))
+                const auto directory = root / "Scripts";
+                if (fs::exists(directory))
                 {
-                    if (!item.is_regular_file() || item.path().extension() != ".lua") continue;
-                    const auto path = item.path().lexically_relative(root).generic_string();
-                    std::ifstream file(item.path(), std::ios::binary);
-                    if (!file) throw std::runtime_error("cannot open " + path);
-                    std::string source(std::istreambuf_iterator<char>(file), {});
+                    for (const auto& item : fs::recursive_directory_iterator(directory))
+                    {
+                        if (!item.is_regular_file() || item.path().extension() != ".lua") continue;
+                        const auto path = item.path().lexically_relative(root).generic_string();
+                        std::ifstream file(item.path(), std::ios::binary);
+                        if (!file) throw std::runtime_error("cannot open " + path);
+                        std::string source(std::istreambuf_iterator<char>(file), {});
+                        result.sources.emplace(path, std::move(source));
+                    }
+                }
+            }
+            catch (const std::exception& e) { result.readError = e.what(); }
+            result.unchanged = previous && result.sources == previous->sources && result.readError == previous->readError;
+            if (result.unchanged || !result.readError.empty()) return;
+            try
+            {
+                sol::state compiler;
+                for (const auto& [path, source] : result.sources)
+                {
                     auto chunk = compiler.load(source, "@" + path, sol::load_mode::text);
                     if (!chunk.valid()) throw std::runtime_error(chunk.get<sol::error>().what());
-                    result.sources.emplace(path, std::move(source));
                 }
             }
             catch (const std::exception& e) { result.error = e.what(); }
@@ -79,8 +93,23 @@ namespace UwU_Engine
         // The job owns only its result and a root path. Replacing this pointer invalidates
         // the old request, even if that job finishes after a scene change or shutdown.
         std::shared_ptr<Prepared> pending;
+        std::shared_ptr<const Prepared> lastRead;
+        std::chrono::steady_clock::time_point nextPoll;
         JobSystem::Handle job;
         bool preserve = true;
+
+        void QueueReload(JobSystem* jobs, bool preserveState, bool automatic)
+        {
+            preserve = preserveState;
+            pending = std::make_shared<Prepared>();
+            nextPoll = std::chrono::steady_clock::now() + std::chrono::milliseconds(500);
+            if (!automatic) status = "Preparing " + (root / "Scripts").string();
+            auto task = [dir = root, result = pending, previous = automatic ? lastRead : nullptr] {
+                Prepare(dir, *result, previous.get());
+            };
+            if (jobs) job = jobs->Submit(std::move(task));
+            else { job.reset(); task(); }
+        }
 
         bool Alive(Handle handle) const
         {
@@ -198,9 +227,12 @@ namespace UwU_Engine
             UWU_PROFILE_ZONE("Lua reload apply");
             auto result = std::move(pending);
             job.reset();
+            if (result->unchanged) return;
+            lastRead = result;
             std::string path;
             try
             {
+                if (!result->readError.empty()) throw std::runtime_error(result->readError);
                 if (!result->error.empty()) throw std::runtime_error(result->error);
                 auto candidate = std::make_unique<Runtime>();
                 for (const auto& [name, source] : result->sources)
@@ -313,13 +345,14 @@ namespace UwU_Engine
 
     void ScriptSystem::RequestReload(JobSystem* jobs, bool preserveState)
     {
-        auto result = std::make_shared<Prepared>();
-        m_impl->preserve = preserveState;
-        m_impl->pending = result;
-        m_impl->status = "Preparing " + (m_impl->root / "Scripts").string();
-        auto task = [root = m_impl->root, result] { Prepare(root, *result); };
-        if (jobs) m_impl->job = jobs->Submit(std::move(task));
-        else { m_impl->job.reset(); task(); }
+        m_impl->QueueReload(jobs, preserveState, false);
+    }
+
+    void ScriptSystem::PollReload(World& world, JobSystem* jobs)
+    {
+        if (!m_impl->pending && std::chrono::steady_clock::now() >= m_impl->nextPoll)
+            m_impl->QueueReload(jobs, true, true);
+        ApplyPendingReload(world);
     }
 
     void ScriptSystem::ApplyPendingReload(World& world)

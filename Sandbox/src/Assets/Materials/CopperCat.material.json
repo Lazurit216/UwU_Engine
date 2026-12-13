@@ -1,0 +1,12 @@
+{
+  "parent": "CatSphere.material.json",
+  "color": [
+    0.85,
+    0.42,
+    0.22,
+    1.0
+  ],
+  "parameters": {
+    "specularStrength": 0.22
+  }
+}

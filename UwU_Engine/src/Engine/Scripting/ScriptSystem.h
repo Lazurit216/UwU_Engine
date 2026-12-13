@@ -24,6 +24,7 @@ namespace UwU_Engine
         void EndPlay();
         void Update(World& world, const InputManager* input, float dt);
         void RequestReload(JobSystem* jobs, bool preserveState = true);
+        void PollReload(World& world, JobSystem* jobs);
         void CancelReload();
         void ApplyPendingReload(World& world);
         const ScriptSchema* Schema(const std::string& module) const;

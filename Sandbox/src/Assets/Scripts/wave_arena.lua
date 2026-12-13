@@ -1,11 +1,10 @@
--- Change this rule and press Reload Scripts to try it in a running match.
 local pulse_radius = 1.65
 local target_prefab = "Prefabs/wave_target.json"
 
 local function show(ctx, self)
     local s = self.state
     local text = string.format("Wave %d/%d   Beacon %d HP   Hits %d",
-        s.wave, self.fields.waves, s.health, s.hits)
+        s.wave, self.fields.waves, math.max(0, self.fields.beacon_hp - s.damage), s.hits)
     if s.result ~= "" then text = s.result .. "   |   " .. text
     elseif self.fields.show_hint then text = text .. "   |   Space: pulse" end
     ctx.set_text(text)
@@ -35,20 +34,19 @@ return {
         show_hint = { type = "boolean", default = true },
         pattern = { type = "enum", choices = { "Ring", "Fan" }, default = "Ring" }
     },
-    state = { wave = 0, health = 0, hits = 0, delay = 1, result = "" },
+    state = { wave = 0, damage = 0, hits = 0, delay = 1, result = "" },
 
     on_start = function(ctx, self)
-        self.state.health = self.fields.beacon_hp
         show(ctx, self)
     end,
 
     on_update = function(ctx, self, dt)
         local s = self.state
-        if s.result ~= "" then return end
+        if s.result ~= "" then show(ctx, self) return end
         local pos = ctx.get_position(self.entity)
         local targets = ctx.find_nearby(pos, 100, "Wave target")
         if #targets == 0 then
-            if s.wave == self.fields.waves then s.result = "Victory"
+            if s.wave >= self.fields.waves then s.result = "Victory"
             else
                 s.delay = s.delay - dt
                 if s.delay <= 0 then spawn_wave(ctx, self, pos) end
@@ -61,17 +59,17 @@ return {
                 local d2 = dx*dx + dy*dy + dz*dz
                 if d2 < 0.000001 then
                     ctx.destroy(target)
-                    s.health = math.max(0, s.health - 1)
+                    s.damage = s.damage + 1
                 elseif pulse and d2 <= pulse_radius * pulse_radius then
                     ctx.destroy(target)
                     s.hits = s.hits + 1
                     pulse = false
                 end
             end
-            if s.health == 0 then
-                s.result = "Defeat"
-                for _, target in ipairs(targets) do ctx.destroy(target) end
-            end
+        end
+        if s.damage >= self.fields.beacon_hp then
+            s.result = "Defeat"
+            for _, target in ipairs(targets) do ctx.destroy(target) end
         end
         show(ctx, self)
     end

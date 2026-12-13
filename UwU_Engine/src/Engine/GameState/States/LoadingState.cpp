@@ -16,11 +16,8 @@ namespace UwU_Engine
 
         std::string NarrowPath(const std::wstring& value)
         {
-            std::string result;
-            result.reserve(value.size());
-            for (wchar_t ch : value)
-                result.push_back(ch >= 0 && ch <= 127 ? static_cast<char>(ch) : '?');
-            return result;
+            const auto utf8 = std::filesystem::path(value).u8string();
+            return {utf8.begin(), utf8.end()};
         }
 
         std::string NormalizePath(const std::string& path)

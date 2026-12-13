@@ -1,5 +1,6 @@
 #pragma once
 #include "Engine/Renderer/IDrawable.h"
+#include "Engine/Renderer/DirectX12/DX12PipelineState.h"
 #include "Engine/Renderer/DirectX12/DX12MeshGeometry.h"
 
 namespace UwU_Engine
@@ -18,6 +19,8 @@ namespace UwU_Engine
         // Records the current transform and draw commands.
         // Gets the command list from the stored renderer - no raw DX12 in callers.
         void Draw() override;
+        void DrawPrepared(const MaterialConstants& constants) override;
+        const MaterialLayout& GetMaterialLayout() const override { return m_pipeline->layout; }
 
         void Shutdown() override;
 
@@ -26,11 +29,13 @@ namespace UwU_Engine
 
     private:
         DX12Renderer* m_renderer = nullptr;
-        Microsoft::WRL::ComPtr<ID3D12PipelineState> m_pipeline;
+        std::shared_ptr<const DX12MaterialPipeline> m_pipeline;
+        void BindMaterial(ID3D12GraphicsCommandList& cmd, const MaterialConstants& constants) const;
         std::shared_ptr<const DX12Texture> m_texture;
         std::shared_ptr<const DX12MeshGeometry> m_geometry;
         D3D12_PRIMITIVE_TOPOLOGY m_primitiveTopology = D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST;
 
+        MaterialConstants m_constants{};
         ObjectTransform m_transform;
         bool            m_ready = false;
     };

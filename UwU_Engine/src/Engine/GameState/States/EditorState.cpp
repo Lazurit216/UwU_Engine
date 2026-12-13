@@ -6,6 +6,7 @@
 #include "Engine/Profiling.h"
 #include "Engine/Renderer/MeshGeometry.h"
 
+#include <nlohmann/json.hpp>
 #include "imgui.h"
 #include "imgui_internal.h"
 #include "ImGuizmo.h"
@@ -208,6 +209,14 @@ namespace UwU_Engine
                 e.Handled = true;
                 return true;
             }
+            if (m_gameplayState && !io.WantTextInput && e.GetType() == EventType::KeyReleased
+                && static_cast<KeyReleasedEvent&>(e).GetKeyCode() == VK_F8)
+            {
+                m_gameplayState->SetParallelMaterials(!m_gameplayState->ParallelMaterials());
+                UWU_ENGINE_INFO("[Materials] Parallel preparation: {}", m_gameplayState->ParallelMaterials());
+                e.Handled = true;
+                return true;
+            }
             if (m_gameplayState && !io.WantTextInput && e.GetType() == EventType::KeyPressed
                 && static_cast<KeyPressedEvent&>(e).GetKeyCode() == VK_F9)
                 return m_gameplayState->OnEvent(ctx, e);
@@ -242,7 +251,8 @@ namespace UwU_Engine
         // Pending entity IDs belong to the current world. A loaded scene can reuse them.
         ApplyPendingEditorOperations(m_gameplayState->GetWorld());
         ApplyPendingSceneLoad();
-        scripts.ApplyPendingReload(m_gameplayState->GetWorld());
+        if (!m_gameplayState->IsSceneLoading())
+            scripts.PollReload(m_gameplayState->GetWorld(), ctx.jobs);
         if (m_startInPlay && !m_gameplayState->IsSceneLoading())
         {
             m_startInPlay = false;
@@ -370,6 +380,9 @@ namespace UwU_Engine
         if (m_gameplayState)
         {
             ImGui::SameLine();
+            bool parallelMaterials = m_gameplayState->ParallelMaterials();
+            if (ImGui::Checkbox("Parallel material preparation (F8)", &parallelMaterials))
+                m_gameplayState->SetParallelMaterials(parallelMaterials);
             bool spatialCulling = m_gameplayState->IsSpatialCullingEnabled();
             if (ImGui::Checkbox("Spatial Grid", &spatialCulling))
                 m_gameplayState->SetSpatialCullingEnabled(spatialCulling);
@@ -721,6 +734,13 @@ namespace UwU_Engine
                 }
             }
             if (changed) script.fields[name] = std::move(value);
+            if (script.fields.contains(name))
+            {
+                ImGui::SameLine();
+                ImGui::PushID(name.c_str());
+                if (ImGui::SmallButton("Use Lua default")) script.fields.erase(name);
+                ImGui::PopID();
+            }
         }
         ImGui::EndDisabled();
     }
@@ -766,8 +786,7 @@ namespace UwU_Engine
                 ImGui::Text("Material: %s", mesh->materialResourcePath.empty() ? "<embedded>" : mesh->materialResourcePath.c_str());
                 DrawMeshAssetPicker(*mesh);
                 DrawMaterialAssetPicker(*mesh);
-                if (ImGui::ColorEdit4("Base Color", &mesh->material.baseColor.r))
-                    ApplyMeshRendererColor(*mesh);
+                DrawMaterialEditor(*mesh);
                 if (ImGui::Button("Remove Mesh Renderer"))
                     QueueRemoveMeshRenderer(m_selectedEntity);
             }
@@ -1005,11 +1024,8 @@ namespace UwU_Engine
 
         if (ImGui::Selectable("<embedded>", mesh.materialResourcePath.empty()))
         {
-            mesh.materialResourcePath.clear();
-            mesh.materialResource.reset();
-            mesh.materialResourceApplied = false;
-            mesh.materialLoadFailedLogged = false;
-            mesh.InvalidateDrawable();
+            mesh.material = MaterialDesc{};
+            SetMaterialResourcePath(mesh, {});
         }
 
         for (const auto& path : m_assetEntries)
@@ -1036,21 +1052,135 @@ namespace UwU_Engine
         world.AddComponent<MeshRendererComponent>(
             entity,
             MeshRendererComponent{
-                MeshFactory::CreateBox(0.4f, 0.4f, 0.4f, material.baseColor),
+                MeshFactory::CreateBox(0.4f, 0.4f, 0.4f),
                 std::move(material)
             });
     }
 
-    void EditorState::ApplyMeshRendererColor(MeshRendererComponent& mesh)
+    void EditorState::DrawMaterialEditor(MeshRendererComponent& mesh)
     {
-        for (Vertex& vertex : mesh.mesh.vertices)
+        using Json = nlohmann::json;
+        namespace fs = std::filesystem;
+        const fs::path file = mesh.materialResourcePath;
+        auto save = [&](const fs::path& target, const Json& doc, bool replace)
         {
-            vertex.color[0] = mesh.material.baseColor.r;
-            vertex.color[1] = mesh.material.baseColor.g;
-            vertex.color[2] = mesh.material.baseColor.b;
-        }
+            fs::create_directories(target.parent_path());
+            const fs::path temp = target.wstring() + L".tmp";
+            {
+                std::ofstream out(temp, std::ios::trunc);
+                out.exceptions(std::ios::failbit | std::ios::badbit);
+                out << doc.dump(2) << '\n';
+                out.close();
+            }
+            if (!MoveFileExW(temp.c_str(), target.c_str(), replace ? MOVEFILE_REPLACE_EXISTING : 0))
+            {
+                const auto error = GetLastError();
+                std::error_code ignored;
+                fs::remove(temp, ignored);
+                throw std::system_error(error, std::system_category(), "Save " + target.string());
+            }
+            m_materialEditorError.clear();
+        };
+        // Merge each committed edit into the current file, retaining unrelated overrides.
+        auto edit = [&](auto change)
+        {
+            std::ifstream input(file);
+            auto doc = Json::parse(input);
+            input.close();
+            change(doc);
+            save(file, doc, true);
+            mesh.materialResource = ResourceManager::Instance().LoadMaterialAsync(file.string(), true);
+            mesh.materialResourceApplied = mesh.materialLoadFailedLogged = false;
+            mesh.InvalidateDrawable();
+        };
 
-        mesh.InvalidateDrawable();
+        try
+        {
+            ImGui::InputText("Instance name", m_instanceName.data(), m_instanceName.size());
+            if (ImGui::Button("Create and assign material"))
+            {
+                const fs::path name = fs::u8path(m_instanceName.data());
+                if (name.empty() || name.has_parent_path() || name.has_root_path()
+                    || name.string().find_first_of(R"(<>:"/\|?*)") != std::string::npos)
+                    throw std::runtime_error("Enter a file name");
+                const auto target = m_assetsRoot / "Materials" / fs::path(name).concat(L".material.json");
+                Json doc = Json::object();
+                if (!file.empty()) doc["parent"] = fs::relative(file, target.parent_path()).generic_string();
+                else
+                {
+                    doc["shaderPath"] = fs::relative(mesh.material.shaderPath, target.parent_path()).generic_string();
+                    const auto& c = mesh.material.baseColor;
+                    doc["color"] = {c.r, c.g, c.b, c.a};
+                    if (!mesh.material.texturePath.empty())
+                        doc["texturePath"] = fs::relative(mesh.material.texturePath, target.parent_path()).generic_string();
+                }
+                save(target, doc, false);
+                SetMaterialResourcePath(mesh, target);
+                RefreshAssets();
+                return;
+            }
+            if (file.empty())
+            {
+                ImGui::ColorEdit4("Base color", &mesh.material.baseColor.r);
+            }
+            else if (mesh.drawable && mesh.materialResourceApplied)
+            {
+                const auto& layout = mesh.drawable->GetMaterialLayout();
+                for (const auto& field : layout.fields)
+                {
+                    ImGui::PushID(field.name.c_str());
+                    const bool color = field.name == "baseColor" && field.count == 4;
+                    auto values = field.defaults;
+                    if (color)
+                    {
+                        const auto& c = mesh.material.baseColor;
+                        values = { c.r, c.g, c.b, c.a };
+                    }
+                    else if (auto it = mesh.material.parameters.find(field.name); it != mesh.material.parameters.end()
+                        && it->second.size() == field.count)
+                        std::copy(it->second.begin(), it->second.end(), values.begin());
+                    const bool changed = ImGui::InputScalarN(field.name.c_str(), ImGuiDataType_Float,
+                        values.data(), field.count, nullptr, nullptr, "%.3f", ImGuiInputTextFlags_EnterReturnsTrue);
+                    ImGui::SameLine();
+                    const bool reset = ImGui::SmallButton("Inherit");
+                    ImGui::PopID();
+                    if (reset || changed)
+                    {
+                        edit([&](Json& doc) {
+                            if (color)
+                            {
+                                if (reset) doc.erase("color");
+                                else doc["color"] = values;
+                            }
+                            else if (reset)
+                            {
+                                if (doc.contains("parameters")) doc["parameters"].erase(field.name);
+                            }
+                            else doc["parameters"][field.name] = std::vector<float>(values.begin(), values.begin()+field.count);
+                        });
+                        break;
+                    }
+                }
+                if (!layout.textureName.empty() && ImGui::BeginCombo(layout.textureName.c_str(),
+                    mesh.material.texturePath.empty() ? "<white>" : mesh.material.texturePath.c_str()))
+                {
+                    bool inherit = ImGui::Selectable("Inherit texture");
+                    bool white = ImGui::Selectable("White texture");
+                    fs::path selected;
+                    for (const auto& asset : m_assetEntries)
+                        if (HasExtension(asset, {".png", ".jpg", ".jpeg", ".bmp", ".tga"})
+                            && ImGui::Selectable(ToAssetLabel(m_assetsRoot, asset).c_str())) selected = asset;
+                    ImGui::EndCombo();
+                    if (inherit || white || !selected.empty())
+                        edit([&](Json& doc) {
+                            if (inherit) doc.erase("texturePath");
+                            else doc["texturePath"] = white ? "" : fs::relative(selected, file.parent_path()).generic_string();
+                        });
+                }
+            }
+        }
+        catch (const std::exception& e) { m_materialEditorError = e.what(); }
+        if (!m_materialEditorError.empty()) ImGui::TextWrapped("%s", m_materialEditorError.c_str());
     }
 
     void EditorState::SetMeshResourcePath(MeshRendererComponent& mesh, const std::filesystem::path& path)

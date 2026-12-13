@@ -39,6 +39,8 @@ namespace UwU_Engine
         const World& GetWorld() const { return m_world; }
         bool IsPhysicsDebugVisible() const { return m_physicsDebugRenderSystem.IsVisible(); }
         void SetPhysicsDebugVisible(bool visible) { m_physicsDebugRenderSystem.SetVisible(visible); }
+        bool ParallelMaterials() const { return m_renderSystem.parallelMaterials; }
+        void SetParallelMaterials(bool enabled) { m_renderSystem.parallelMaterials = enabled; }
         bool IsSpatialCullingEnabled() const { return m_renderSystem.IsSpatialCullingEnabled(); }
         void SetSpatialCullingEnabled(bool enabled) { m_renderSystem.SetSpatialCullingEnabled(enabled); }
         void SetParallelPhysicsEnabled(bool enabled) { m_parallelPhysics = enabled; }

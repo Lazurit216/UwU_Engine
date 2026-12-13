@@ -36,11 +36,24 @@ namespace UwU_Engine
             return false;
         }
 
+        for (const auto& [name, values] : desc.material.parameters)
+        {
+            const auto field = std::find_if(m_pipeline->layout.fields.begin(), m_pipeline->layout.fields.end(),
+                [&](const MaterialField& f) { return f.name == name && f.count == values.size(); });
+            if (field == m_pipeline->layout.fields.end())
+            {
+                UWU_ENGINE_ERROR("Material parameter '{}' is incompatible with shader '{}'", name, std::filesystem::path(desc.material.shaderPath).string());
+                return false;
+            }
+        }
+        m_constants = PrepareMaterial(desc.material);
         m_ready = true;
         return true;
     }
 
-    void DX12Triangle::Draw()
+    void DX12Triangle::Draw() { DrawPrepared(m_constants); }
+
+    void DX12Triangle::DrawPrepared(const MaterialConstants& constants)
     {
         if (!m_ready || !m_renderer)
         {
@@ -75,12 +88,8 @@ namespace UwU_Engine
         // Fetch the live command list from the renderer
         ID3D12GraphicsCommandList* cmd = m_renderer->GetCommandList();
 
-        cmd->SetPipelineState(m_pipeline.Get());
-        cmd->SetGraphicsRootSignature(m_renderer->m_rootSignature.Get());
-        ID3D12DescriptorHeap* descriptorHeaps[] = { m_texture->srvHeap.Get() };
-        cmd->SetDescriptorHeaps(1, descriptorHeaps);
+        BindMaterial(*cmd, constants);
         cmd->SetGraphicsRoot32BitConstants(0, 16, &finalTransform, 0);
-        cmd->SetGraphicsRootDescriptorTable(1, m_texture->srvHeap->GetGPUDescriptorHandleForHeapStart());
         cmd->IASetPrimitiveTopology(m_primitiveTopology);
         const auto& vertexBufferView = m_geometry->GetVertexBufferView();
         const auto& indexBufferView = m_geometry->GetIndexBufferView();
@@ -89,9 +98,19 @@ namespace UwU_Engine
         cmd->DrawIndexedInstanced(m_geometry->GetIndexCount(), 1, 0, 0, 0);
     }
 
+    void DX12Triangle::BindMaterial(ID3D12GraphicsCommandList& cmd, const MaterialConstants& constants) const
+    {
+        cmd.SetPipelineState(m_pipeline->state.Get());
+        cmd.SetGraphicsRootSignature(m_renderer->m_rootSignature.Get());
+        ID3D12DescriptorHeap* descriptorHeaps[] = { m_texture->srvHeap.Get() };
+        cmd.SetDescriptorHeaps(1, descriptorHeaps);
+        cmd.SetGraphicsRoot32BitConstants(2, static_cast<UINT>(constants.size()), constants.data(), 0);
+        cmd.SetGraphicsRootDescriptorTable(1, m_texture->srvHeap->GetGPUDescriptorHandleForHeapStart());
+    }
+
     void DX12Triangle::Shutdown()
     {
-        m_pipeline.Reset();
+        m_pipeline.reset();
         m_geometry.reset();
         m_texture.reset();
         m_renderer = nullptr;

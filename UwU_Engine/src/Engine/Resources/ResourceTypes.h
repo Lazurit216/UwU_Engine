@@ -50,6 +50,7 @@ namespace UwU_Engine
     struct MaterialAsset
     {
         MaterialDesc material;
+        std::map<std::string, std::filesystem::file_time_type> dependencies;
         bool hasBaseColor = false;
         bool hasShaderPath = false;
         bool hasTexturePath = false;

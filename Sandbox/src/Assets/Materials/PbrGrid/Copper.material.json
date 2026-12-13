@@ -1,0 +1,16 @@
+{
+  "parent": "../Base.material.json",
+  "shaderPath": "../../Shaders/PbrStudio.hlsl",
+  "color": [
+    0.78,
+    0.31,
+    0.15,
+    1
+  ],
+  "depthTest": true,
+  "depthWrite": true,
+  "parameters": {
+    "metallic": 0,
+    "roughness": 0.4
+  }
+}

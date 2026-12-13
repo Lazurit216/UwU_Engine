@@ -1,3 +1,8 @@
+cbuffer Material : register(b1)
+{
+    float4 baseColor;
+}
+
 cbuffer cbTransform : register(b0)
 {
     row_major float4x4 gWorldViewProjection;
@@ -33,5 +38,5 @@ VertexOut VS(VertexIn vin)
 float4 PS(VertexOut pin) : SV_Target
 {
     float4 diffuse = gDiffuseTexture.Sample(gDiffuseSampler, pin.TexCoord);
-    return diffuse * float4(pin.Color, 1.0f);
+    return diffuse * float4(pin.Color, 1.0f) * baseColor;
 }

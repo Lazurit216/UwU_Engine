@@ -14,6 +14,24 @@ namespace UwU_Engine
 
         Status Update(EntityId entity, MeshRendererComponent& mesh) const
         {
+            auto& resources = ResourceManager::Instance();
+            if (mesh.materialGeneration != resources.MaterialGeneration())
+            {
+                mesh.materialGeneration = resources.MaterialGeneration();
+                auto refresh = [&](auto& current, const auto& path, bool& applied, bool& failed)
+                {
+                    if (!current || path.empty()) return;
+                    using Asset = std::decay_t<decltype(current->GetData())>;
+                    auto latest = resources.LoadAsync<Asset>(std::filesystem::path(path).string());
+                    if (latest == current) return;
+                    current = std::move(latest);
+                    applied = failed = false;
+                    mesh.InvalidateDrawable();
+                };
+                refresh(mesh.materialResource, mesh.materialResourcePath, mesh.materialResourceApplied, mesh.materialLoadFailedLogged);
+                refresh(mesh.shaderResource, mesh.material.shaderPath, mesh.shaderResourceApplied, mesh.shaderLoadFailedLogged);
+                refresh(mesh.textureResource, mesh.material.texturePath, mesh.textureResourceApplied, mesh.textureLoadFailedLogged);
+            }
             UpdateMaterial(entity, mesh);
             UpdateMesh(entity, mesh);
             UpdateTexture(entity, mesh);
@@ -26,6 +44,8 @@ namespace UwU_Engine
                 || (mesh.shaderResource && !mesh.shaderResourceApplied && !mesh.shaderLoadFailedLogged))
                 return Status::Pending;
 
+            if (mesh.materialLoadFailedLogged || mesh.shaderLoadFailedLogged || mesh.textureLoadFailedLogged)
+                return Status::Unavailable;
             if (mesh.mesh.vertices.empty() || (!mesh.material.shaderPath.empty()
                 && !mesh.shaderResourceApplied && mesh.material.shaderSourceCode.empty()))
                 return Status::Unavailable;
@@ -161,67 +181,38 @@ namespace UwU_Engine
 
         void ApplyMaterialAsset(MeshRendererComponent& mesh, const MaterialAsset& asset) const
         {
-            if (asset.hasBaseColor)
-            {
-                mesh.material.baseColor = asset.material.baseColor;
-                if (mesh.meshResourcePath.empty())
-                    ApplyMaterialColor(mesh.mesh, mesh.material.baseColor);
-            }
+            mesh.material.baseColor = asset.material.baseColor;
+            mesh.material.alphaBlend = asset.material.alphaBlend;
+            mesh.material.depthTest = asset.material.depthTest;
+            mesh.material.depthWrite = asset.material.depthWrite;
+            mesh.material.parameters = asset.material.parameters;
 
-            if (asset.hasShaderPath)
-                SetShaderPath(mesh, asset.material.shaderPath);
+            SetShaderPath(mesh, asset.material.shaderPath);
 
-            if (asset.hasTexturePath)
-            {
-                SetTexturePath(mesh, asset.material.texturePath);
-            }
-            else
-            {
-                SetTexturePath(mesh, {});
-            }
+            std::string texture = asset.material.texturePath;
+            if (!asset.hasTexturePath && mesh.meshResource && mesh.meshResource->IsLoaded())
+                texture = mesh.meshResource->GetData().material.diffuseTexturePath;
+            SetTexturePath(mesh, texture);
 
             mesh.material.vertexEntry = asset.material.vertexEntry;
             mesh.material.pixelEntry = asset.material.pixelEntry;
             mesh.material.vertexProfile = asset.material.vertexProfile;
             mesh.material.pixelProfile = asset.material.pixelProfile;
 
-            if (mesh.meshResource && mesh.meshResource->IsLoaded())
-                mesh.meshResourceApplied = false;
         }
 
         void ApplyMeshAsset(MeshRendererComponent& mesh, const MeshAsset& asset) const
         {
             mesh.mesh = asset.mesh;
 
-            if (mesh.material.texturePath.empty() && asset.material.hasDiffuseTexture)
+            const bool explicitTexture = mesh.materialResource && mesh.materialResource->IsLoaded()
+                && mesh.materialResource->GetData().hasTexturePath;
+            if (!explicitTexture && mesh.material.texturePath.empty() && asset.material.hasDiffuseTexture)
             {
                 SetTexturePath(mesh, asset.material.diffuseTexturePath);
             }
 
-            ApplyMaterialColor(mesh.mesh, GetEffectiveColor(mesh.material.baseColor, asset.material));
-        }
-
-        Color4 GetEffectiveColor(const Color4& baseColor, const MeshMaterialData& meshMaterial) const
-        {
-            if (!meshMaterial.hasDiffuseColor)
-                return baseColor;
-
-            return Color4{
-                baseColor.r * meshMaterial.diffuseColor.r,
-                baseColor.g * meshMaterial.diffuseColor.g,
-                baseColor.b * meshMaterial.diffuseColor.b,
-                baseColor.a * meshMaterial.diffuseColor.a
-            };
-        }
-
-        void ApplyMaterialColor(MeshData& mesh, const Color4& color) const
-        {
-            for (Vertex& vertex : mesh.vertices)
-            {
-                vertex.color[0] = color.r;
-                vertex.color[1] = color.g;
-                vertex.color[2] = color.b;
-            }
+            mesh.material.meshTint = asset.material.hasDiffuseColor ? asset.material.diffuseColor : Color4{};
         }
 
         void SetTexturePath(MeshRendererComponent& mesh, const std::string& texturePath) const

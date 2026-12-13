@@ -186,7 +186,10 @@ int main(int argc, char** argv)
         auto size = [&] {
             const auto* script = world.GetComponent<ScriptComponent>(1);
             require(script != nullptr, "beacon script missing");
-            return std::get<double>(script->fields.at("wave_size"));
+            const auto field = script->fields.find("wave_size");
+            const auto& value = field != script->fields.end() ? field->second :
+                game->Scripts().Schema(script->module)->at("wave_size").initial;
+            return std::get<double>(value);
         };
         settle();
         click("Main camera##entity_2");

@@ -1,0 +1,7 @@
+{
+  "parent": "Copper.material.json",
+  "parameters": {
+    "metallic": 1,
+    "roughness": 0.35
+  }
+}

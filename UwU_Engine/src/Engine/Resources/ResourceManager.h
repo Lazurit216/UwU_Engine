@@ -66,19 +66,23 @@ namespace UwU_Engine
         std::shared_ptr<Resource<MeshAsset>> LoadMeshAsync(const std::string& path);
         std::shared_ptr<Resource<TextureAsset>> LoadTextureAsync(const std::string& path);
         std::shared_ptr<Resource<ShaderAsset>> LoadShaderAsync(const std::string& path);
-        std::shared_ptr<Resource<MaterialAsset>> LoadMaterialAsync(const std::string& path);
+        std::shared_ptr<Resource<MaterialAsset>> LoadMaterialAsync(const std::string& path, bool refresh = false);
 
         std::shared_ptr<Resource<SceneAsset>> LoadSceneAsync(const std::string& path, bool refresh = false);
 
         // Async requests and queue management run on the JobSystem owner thread.
         void StartAsyncLoads(JobSystem& jobs);
         void PumpAsyncLoads();
+        uint64_t MaterialGeneration() const { return m_materialGeneration; }
         void StopAsyncLoads(JobSystem& jobs);
         void WaitForAsyncLoads();
         void Clear();
 
     private:
         ResourceManager() = default;
+        void PollMaterialFiles();
+        uint64_t m_materialGeneration = 0;
+        std::chrono::steady_clock::time_point m_nextMaterialPoll{};
         struct PendingLoad
         {
             std::shared_ptr<IResource> resource;

@@ -1,3 +1,9 @@
+cbuffer Material : register(b1)
+{
+    float4 baseColor;
+    float specularStrength = 0.45f;
+}
+
 cbuffer cbTransform : register(b0)
 {
     row_major float4x4 gWorldViewProjection;
@@ -41,10 +47,10 @@ float4 PS(VertexOut pin) : SV_Target
 
     const float ambient = 0.22f;
     const float diffuseAmount = saturate(dot(normal, lightDir));
-    const float specularAmount = pow(saturate(dot(normal, halfDir)), 32.0f) * 0.45f;
+    const float specularAmount = pow(saturate(dot(normal, halfDir)), 32.0f) * specularStrength;
 
     float4 texel = gDiffuseTexture.Sample(gDiffuseSampler, pin.TexCoord);
-    float3 albedo = texel.rgb * pin.Color;
+    float3 albedo = texel.rgb * pin.Color * baseColor.rgb;
     float3 lit = albedo * (ambient + diffuseAmount * 0.85f) + specularAmount.xxx;
-    return float4(saturate(lit), texel.a);
+    return float4(saturate(lit), texel.a * baseColor.a);
 }

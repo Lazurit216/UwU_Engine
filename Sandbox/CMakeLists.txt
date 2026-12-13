@@ -32,7 +32,7 @@ foreach(ASSET ${SANDBOX_ASSETS})
 endforeach()
 source_group(TREE "${CMAKE_CURRENT_SOURCE_DIR}/src/Assets" PREFIX "Assets" FILES ${SANDBOX_ASSETS})
 
-add_executable(Sandbox ${SANDBOX_SOURCES} ${SANDBOX_SHADERS} ${SANDBOX_JSON} ${SANDBOX_ASSETS})
+add_executable(Sandbox src/Sandbox.manifest ${SANDBOX_SOURCES} ${SANDBOX_SHADERS} ${SANDBOX_JSON} ${SANDBOX_ASSETS})
 
 set_target_properties(Sandbox PROPERTIES
     FOLDER "Sandbox"

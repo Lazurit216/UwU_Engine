@@ -90,6 +90,7 @@ namespace UwU_Engine
         }
 
     private:
+        friend class ResourceManager;
         T m_data;
         std::filesystem::file_time_type m_lastWriteTime{};
     };

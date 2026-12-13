@@ -9,7 +9,7 @@ namespace UwU_Engine
         const DX12Shader& vs,
         const DX12Shader& ps,
         const std::vector<D3D12_INPUT_ELEMENT_DESC>& inputLayout,
-        D3D12_PRIMITIVE_TOPOLOGY_TYPE topologyType)
+        D3D12_PRIMITIVE_TOPOLOGY_TYPE topologyType, const MaterialDesc& material)
     {
         D3D12_GRAPHICS_PIPELINE_STATE_DESC psoDesc{};
         psoDesc.InputLayout = { inputLayout.data(), (UINT)inputLayout.size() };
@@ -27,6 +27,13 @@ namespace UwU_Engine
         psoDesc.BlendState = CD3DX12_BLEND_DESC(D3D12_DEFAULT);
         psoDesc.DepthStencilState = CD3DX12_DEPTH_STENCIL_DESC(D3D12_DEFAULT);
 
+        auto& blend = psoDesc.BlendState.RenderTarget[0];
+        blend.BlendEnable = material.alphaBlend;
+        blend.SrcBlend = D3D12_BLEND_SRC_ALPHA;
+        blend.DestBlend = D3D12_BLEND_INV_SRC_ALPHA;
+        blend.DestBlendAlpha = D3D12_BLEND_INV_SRC_ALPHA;
+        psoDesc.DepthStencilState.DepthEnable = material.depthTest;
+        psoDesc.DepthStencilState.DepthWriteMask = material.depthWrite ? D3D12_DEPTH_WRITE_MASK_ALL : D3D12_DEPTH_WRITE_MASK_ZERO;
         HRESULT hr = device->CreateGraphicsPipelineState(&psoDesc, IID_PPV_ARGS(&PSO));
         if (FAILED(hr))
         {

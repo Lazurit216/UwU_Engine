@@ -229,6 +229,7 @@ namespace UwU_Engine
 
         m_geometryCache.CollectAfterCompletedFrame();
         m_textureCache.CollectAfterCompletedFrame();
+        std::erase_if(m_pipelines, [](const auto& entry) { return entry.second.use_count() == 1; });
         m_backBufferIndex = m_swapChain->GetCurrentBackBufferIndex();
     }
 
@@ -237,7 +238,8 @@ namespace UwU_Engine
         CD3DX12_DESCRIPTOR_RANGE textureTable;
         textureTable.Init(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 0);
 
-        CD3DX12_ROOT_PARAMETER params[2];
+        CD3DX12_ROOT_PARAMETER params[3];
+        params[2].InitAsConstants(32, 1, 0, D3D12_SHADER_VISIBILITY_PIXEL);
         params[0].InitAsConstants(16, 0, 0, D3D12_SHADER_VISIBILITY_VERTEX);
         params[1].InitAsDescriptorTable(1, &textureTable, D3D12_SHADER_VISIBILITY_PIXEL);
 
@@ -248,7 +250,7 @@ namespace UwU_Engine
             D3D12_TEXTURE_ADDRESS_MODE_WRAP,
             D3D12_TEXTURE_ADDRESS_MODE_WRAP);
 
-        CD3DX12_ROOT_SIGNATURE_DESC desc(2, params, 1, &sampler,
+        CD3DX12_ROOT_SIGNATURE_DESC desc(3, params, 1, &sampler,
             D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT);
 
         ComPtr<ID3DBlob> serialized, errors;
@@ -267,19 +269,19 @@ namespace UwU_Engine
         return true;
     }
 
-    ComPtr<ID3D12PipelineState> DX12Renderer::AcquirePipeline(
+    std::shared_ptr<const DX12MaterialPipeline> DX12Renderer::AcquirePipeline(
         const MaterialDesc& material, D3D12_PRIMITIVE_TOPOLOGY_TYPE topology)
     {
         // Compare the actual shader inputs. Materials with different textures can share a PSO.
-        const auto key = std::tie(material.shaderSourceCode, material.vertexEntry, material.vertexProfile,
-            material.pixelEntry, material.pixelProfile, topology);
         const bool fromSource = !material.shaderSourceCode.empty();
-        if (fromSource)
-        {
-            const auto cached = m_pipelines.find(key);
-            if (cached != m_pipelines.end())
-                return cached->second;
-        }
+        const std::wstring file = fromSource ? std::wstring{} : material.shaderPath;
+        std::error_code fileError;
+        const auto stamp = fromSource ? std::filesystem::file_time_type{} : std::filesystem::last_write_time(file, fileError);
+        const auto key = std::tie(material.shaderSourceCode, material.vertexEntry, material.vertexProfile,
+            material.pixelEntry, material.pixelProfile, topology, material.alphaBlend, material.depthTest, material.depthWrite, file, stamp);
+        const auto cached = m_pipelines.find(key);
+        if (cached != m_pipelines.end())
+            return cached->second;
 
         UWU_PROFILE_ZONE("DX12 build drawable pipeline");
         DX12Shader vs, ps;
@@ -287,7 +289,10 @@ namespace UwU_Engine
         {
             if (!vs.CompileFromString(material.shaderSourceCode, material.vertexEntry, material.vertexProfile)
                 || !ps.CompileFromString(material.shaderSourceCode, material.pixelEntry, material.pixelProfile))
+            {
+                UWU_ENGINE_ERROR("Cannot compile material shader '{}'", std::filesystem::path(material.shaderPath).string());
                 return nullptr;
+            }
         }
         else if (!vs.CompileFromFile(material.shaderPath, material.vertexEntry, material.vertexProfile)
             || !ps.CompileFromFile(material.shaderPath, material.pixelEntry, material.pixelProfile))
@@ -295,12 +300,19 @@ namespace UwU_Engine
 
         DX12PipelineState pipeline;
         if (!pipeline.Build(m_device.Get(), m_rootSignature.Get(), vs, ps,
-            DX12MeshGeometry::GetInputLayout(), topology))
+            DX12MeshGeometry::GetInputLayout(), topology, material))
             return nullptr;
 
-        if (fromSource)
-            m_pipelines.emplace(key, pipeline.PSO);
-        return pipeline.PSO;
+        auto result = std::make_shared<DX12MaterialPipeline>();
+        if (!ps.ReflectMaterial(result->layout))
+        {
+            UWU_ENGINE_ERROR("Invalid pixel shader material layout in '{}'", std::filesystem::path(material.shaderPath).string());
+            return nullptr;
+        }
+        result->state = std::move(pipeline.PSO);
+        m_pipelines.emplace(key, result);
+        UWU_PROFILE_PLOT("Cached material PSOs", static_cast<int64_t>(m_pipelines.size()));
+        return result;
     }
 
     std::shared_ptr<const DX12MeshGeometry> DX12Renderer::AcquireGeometry(const MeshData& mesh)

@@ -3,6 +3,12 @@
 
 namespace UwU_Engine
 {
+    struct DX12MaterialPipeline
+    {
+        Microsoft::WRL::ComPtr<ID3D12PipelineState> state;
+        MaterialLayout layout;
+    };
+
     class DX12PipelineState
     {
     public:
@@ -13,6 +19,6 @@ namespace UwU_Engine
             const DX12Shader& vs,
             const DX12Shader& ps,
             const std::vector<D3D12_INPUT_ELEMENT_DESC>& inputLayout,
-            D3D12_PRIMITIVE_TOPOLOGY_TYPE topologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE);
+            D3D12_PRIMITIVE_TOPOLOGY_TYPE topologyType, const MaterialDesc& material);
     };
 }

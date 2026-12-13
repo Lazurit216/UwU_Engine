@@ -1,0 +1,265 @@
+{
+  "version": 1,
+  "entities": [
+    {
+      "id": 1,
+      "tag": {
+        "name": "Studio camera"
+      },
+      "transform": {
+        "x": 0,
+        "y": -1.35,
+        "z": -6
+      },
+      "camera": {
+        "primary": true,
+        "orthographic": true,
+        "zoom": 1,
+        "viewHalfWidth": 4.9,
+        "viewHalfHeight": 4.9,
+        "nearPlane": 0.1,
+        "farPlane": 25
+      }
+    },
+    {
+      "id": 2,
+      "tag": {
+        "name": "Metallic 1.00 | Roughness 0.12"
+      },
+      "transform": {
+        "x": -1.875,
+        "y": 1.875,
+        "z": 0
+      },
+      "meshRenderer": {
+        "primitive": "Sphere",
+        "materialPath": "Assets/Materials/PbrGrid/M100_R12.material.json"
+      }
+    },
+    {
+      "id": 3,
+      "tag": {
+        "name": "Metallic 1.00 | Roughness 0.35"
+      },
+      "transform": {
+        "x": -0.625,
+        "y": 1.875,
+        "z": 0
+      },
+      "meshRenderer": {
+        "primitive": "Sphere",
+        "materialPath": "Assets/Materials/PbrGrid/M100_R35.material.json"
+      }
+    },
+    {
+      "id": 4,
+      "tag": {
+        "name": "Metallic 1.00 | Roughness 0.62"
+      },
+      "transform": {
+        "x": 0.625,
+        "y": 1.875,
+        "z": 0
+      },
+      "meshRenderer": {
+        "primitive": "Sphere",
+        "materialPath": "Assets/Materials/PbrGrid/M100_R62.material.json"
+      }
+    },
+    {
+      "id": 5,
+      "tag": {
+        "name": "Metallic 1.00 | Roughness 0.92"
+      },
+      "transform": {
+        "x": 1.875,
+        "y": 1.875,
+        "z": 0
+      },
+      "meshRenderer": {
+        "primitive": "Sphere",
+        "materialPath": "Assets/Materials/PbrGrid/M100_R92.material.json"
+      }
+    },
+    {
+      "id": 6,
+      "tag": {
+        "name": "Metallic 0.67 | Roughness 0.12"
+      },
+      "transform": {
+        "x": -1.875,
+        "y": 0.625,
+        "z": 0
+      },
+      "meshRenderer": {
+        "primitive": "Sphere",
+        "materialPath": "Assets/Materials/PbrGrid/M67_R12.material.json"
+      }
+    },
+    {
+      "id": 7,
+      "tag": {
+        "name": "Metallic 0.67 | Roughness 0.35"
+      },
+      "transform": {
+        "x": -0.625,
+        "y": 0.625,
+        "z": 0
+      },
+      "meshRenderer": {
+        "primitive": "Sphere",
+        "materialPath": "Assets/Materials/PbrGrid/M67_R35.material.json"
+      }
+    },
+    {
+      "id": 8,
+      "tag": {
+        "name": "Metallic 0.67 | Roughness 0.62"
+      },
+      "transform": {
+        "x": 0.625,
+        "y": 0.625,
+        "z": 0
+      },
+      "meshRenderer": {
+        "primitive": "Sphere",
+        "materialPath": "Assets/Materials/PbrGrid/M67_R62.material.json"
+      }
+    },
+    {
+      "id": 9,
+      "tag": {
+        "name": "Metallic 0.67 | Roughness 0.92"
+      },
+      "transform": {
+        "x": 1.875,
+        "y": 0.625,
+        "z": 0
+      },
+      "meshRenderer": {
+        "primitive": "Sphere",
+        "materialPath": "Assets/Materials/PbrGrid/M67_R92.material.json"
+      }
+    },
+    {
+      "id": 10,
+      "tag": {
+        "name": "Metallic 0.33 | Roughness 0.12"
+      },
+      "transform": {
+        "x": -1.875,
+        "y": -0.625,
+        "z": 0
+      },
+      "meshRenderer": {
+        "primitive": "Sphere",
+        "materialPath": "Assets/Materials/PbrGrid/M33_R12.material.json"
+      }
+    },
+    {
+      "id": 11,
+      "tag": {
+        "name": "Metallic 0.33 | Roughness 0.35"
+      },
+      "transform": {
+        "x": -0.625,
+        "y": -0.625,
+        "z": 0
+      },
+      "meshRenderer": {
+        "primitive": "Sphere",
+        "materialPath": "Assets/Materials/PbrGrid/M33_R35.material.json"
+      }
+    },
+    {
+      "id": 12,
+      "tag": {
+        "name": "Metallic 0.33 | Roughness 0.62"
+      },
+      "transform": {
+        "x": 0.625,
+        "y": -0.625,
+        "z": 0
+      },
+      "meshRenderer": {
+        "primitive": "Sphere",
+        "materialPath": "Assets/Materials/PbrGrid/M33_R62.material.json"
+      }
+    },
+    {
+      "id": 13,
+      "tag": {
+        "name": "Metallic 0.33 | Roughness 0.92"
+      },
+      "transform": {
+        "x": 1.875,
+        "y": -0.625,
+        "z": 0
+      },
+      "meshRenderer": {
+        "primitive": "Sphere",
+        "materialPath": "Assets/Materials/PbrGrid/M33_R92.material.json"
+      }
+    },
+    {
+      "id": 14,
+      "tag": {
+        "name": "Metallic 0.00 | Roughness 0.12"
+      },
+      "transform": {
+        "x": -1.875,
+        "y": -1.875,
+        "z": 0
+      },
+      "meshRenderer": {
+        "primitive": "Sphere",
+        "materialPath": "Assets/Materials/PbrGrid/M0_R12.material.json"
+      }
+    },
+    {
+      "id": 15,
+      "tag": {
+        "name": "Metallic 0.00 | Roughness 0.35"
+      },
+      "transform": {
+        "x": -0.625,
+        "y": -1.875,
+        "z": 0
+      },
+      "meshRenderer": {
+        "primitive": "Sphere",
+        "materialPath": "Assets/Materials/PbrGrid/M0_R35.material.json"
+      }
+    },
+    {
+      "id": 16,
+      "tag": {
+        "name": "Metallic 0.00 | Roughness 0.62"
+      },
+      "transform": {
+        "x": 0.625,
+        "y": -1.875,
+        "z": 0
+      },
+      "meshRenderer": {
+        "primitive": "Sphere",
+        "materialPath": "Assets/Materials/PbrGrid/M0_R62.material.json"
+      }
+    },
+    {
+      "id": 17,
+      "tag": {
+        "name": "Metallic 0.00 | Roughness 0.92"
+      },
+      "transform": {
+        "x": 1.875,
+        "y": -1.875,
+        "z": 0
+      },
+      "meshRenderer": {
+        "primitive": "Sphere",
+        "materialPath": "Assets/Materials/PbrGrid/M0_R92.material.json"
+      }
+    }
+  ]
+}

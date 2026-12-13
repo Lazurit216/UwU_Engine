@@ -46,7 +46,9 @@ namespace UwU_Engine
         std::shared_ptr<Resource<ShaderAsset>> shaderResource;
         std::shared_ptr<Resource<MaterialAsset>> materialResource;
         std::unique_ptr<IDrawable> drawable;
+        uint64_t materialGeneration = 0;
         bool drawableDirty = true;
+        bool diagnosticDrawable = false;
         bool initFailedLogged = false;
         bool meshLoadFailedLogged = false;
         bool textureLoadFailedLogged = false;
@@ -85,6 +87,8 @@ namespace UwU_Engine
             shaderResource = std::move(other.shaderResource);
             materialResource = std::move(other.materialResource);
             drawable = std::move(other.drawable);
+            materialGeneration = other.materialGeneration;
+            diagnosticDrawable = other.diagnosticDrawable;
             drawableDirty = other.drawableDirty;
             initFailedLogged = other.initFailedLogged;
             meshLoadFailedLogged = other.meshLoadFailedLogged;

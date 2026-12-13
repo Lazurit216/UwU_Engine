@@ -116,6 +116,21 @@ namespace UwU_Engine
         ImGuiIO& io = ImGui::GetIO();
         io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
         io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
+        // Keep the editor font and supply its missing glyphs for asset names.
+        io.Fonts->AddFontDefault();
+        wchar_t windowsDirectory[MAX_PATH]{};
+        const UINT length = GetWindowsDirectoryW(windowsDirectory, MAX_PATH);
+        if (length && length < MAX_PATH)
+        {
+            const auto fontPath = std::filesystem::path(windowsDirectory) / L"Fonts" / L"segoeui.ttf";
+            std::error_code error;
+            if (std::filesystem::is_regular_file(fontPath, error))
+            {
+                ImFontConfig fallback;
+                fallback.MergeMode = true;
+                io.Fonts->AddFontFromFileTTF(fontPath.string().c_str(), 13.0f, &fallback);
+            }
+        }
 
         ApplyEditorStyle();
 

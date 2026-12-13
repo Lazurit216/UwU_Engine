@@ -4,6 +4,7 @@
 // they never need to see DX12Triangle or any command list.
 
 #include "Engine/Core.h"
+#include <map>
 
 namespace UwU_Engine
 {
@@ -66,9 +67,30 @@ namespace UwU_Engine
         std::vector<uint32_t> indices;
     };
 
+    struct MaterialField
+    {
+        std::string name;
+        unsigned offset = 0;
+        unsigned count = 0;
+        std::array<float, 4> defaults{};
+    };
+
+    using MaterialConstants = std::array<float, 32>;
+
+    struct MaterialLayout
+    {
+        std::vector<MaterialField> fields;
+        std::string textureName;
+    };
+
     struct MaterialDesc
     {
         Color4 baseColor;
+        Color4 meshTint;
+        bool alphaBlend = false;
+        bool depthTest = true;
+        bool depthWrite = true;
+        std::map<std::string, std::vector<float>> parameters;
         std::wstring shaderPath = L"Assets/Shaders/Color.hlsl";
         std::string shaderSourceCode;
         std::string vertexEntry = "VS";
@@ -99,6 +121,27 @@ namespace UwU_Engine
         // Record draw commands for this frame.
         // Renderer internals (command list, etc.) are handled by the concrete class.
         virtual void Draw() = 0;
+        virtual const MaterialLayout& GetMaterialLayout() const = 0;
+        virtual void DrawPrepared(const MaterialConstants& constants) = 0;
+        MaterialConstants PrepareMaterial(const MaterialDesc& material) const
+        {
+            MaterialConstants constants{};
+            for (const auto& field : GetMaterialLayout().fields)
+            {
+                auto values = field.defaults;
+                if (field.name == "baseColor" && field.count == 4)
+                {
+                    const auto& c = material.baseColor;
+                    const auto& tint = material.meshTint;
+                    values = { c.r * tint.r, c.g * tint.g, c.b * tint.b, c.a * tint.a };
+                }
+                else if (auto it = material.parameters.find(field.name); it != material.parameters.end()
+                    && it->second.size() == field.count)
+                    std::copy(it->second.begin(), it->second.end(), values.begin());
+                std::copy_n(values.begin(), field.count, constants.begin() + field.offset);
+            }
+            return constants;
+        }
 
         virtual void Shutdown() = 0;
 

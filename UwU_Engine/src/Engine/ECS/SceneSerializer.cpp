@@ -21,20 +21,13 @@ namespace UwU_Engine
 
         std::string NarrowPath(const std::wstring& value)
         {
-            std::string result;
-            result.reserve(value.size());
-            for (wchar_t ch : value)
-                result.push_back(ch >= 0 && ch <= 127 ? static_cast<char>(ch) : '?');
-            return result;
+            const auto utf8 = std::filesystem::path(value).u8string();
+            return {utf8.begin(), utf8.end()};
         }
 
         std::wstring WidenPath(const std::string& value)
         {
-            std::wstring result;
-            result.reserve(value.size());
-            for (char ch : value)
-                result.push_back(static_cast<unsigned char>(ch));
-            return result;
+            return std::filesystem::u8path(value).wstring();
         }
 
         const char* PrimitiveToString(PrimitiveType primitive)
@@ -331,7 +324,7 @@ namespace UwU_Engine
                 const PrimitiveType primitive = PrimitiveFromString(
                     ReadString(*meshRenderer, "primitive", "Triangle"));
 
-                MeshData mesh = MeshFactory::CreatePrimitive(primitive, color);
+                MeshData mesh = MeshFactory::CreatePrimitive(primitive);
 
                 const std::string meshPath = ReadString(*meshRenderer, "meshPath");
                 const std::string texturePath = ReadString(*meshRenderer, "texturePath");

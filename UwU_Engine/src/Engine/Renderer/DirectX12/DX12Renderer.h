@@ -16,6 +16,7 @@
 namespace UwU_Engine
 {
 
+    struct DX12MaterialPipeline;
     using Microsoft::WRL::ComPtr;
 
     class UWU_API DX12Renderer : public IRenderer
@@ -72,7 +73,7 @@ namespace UwU_Engine
         std::shared_ptr<const DX12Texture> AcquireTexture(const MaterialDesc& material);
 
         bool CreateDrawableRootSignature();
-        ComPtr<ID3D12PipelineState> AcquirePipeline(const MaterialDesc& material, D3D12_PRIMITIVE_TOPOLOGY_TYPE topology);
+        std::shared_ptr<const DX12MaterialPipeline> AcquirePipeline(const MaterialDesc& material, D3D12_PRIMITIVE_TOPOLOGY_TYPE topology);
 
         //Init helpers
         bool InitSwapChainAndResources(HWND hwnd);
@@ -131,8 +132,8 @@ namespace UwU_Engine
         bool                                m_recordingFrame = false;
         ComPtr<ID3D12RootSignature> m_rootSignature;
         using PipelineKey = std::tuple<std::string, std::string, std::string, std::string,
-            std::string, D3D12_PRIMITIVE_TOPOLOGY_TYPE>;
-        std::map<PipelineKey, ComPtr<ID3D12PipelineState>, std::less<>> m_pipelines;
+            std::string, D3D12_PRIMITIVE_TOPOLOGY_TYPE, bool, bool, bool, std::wstring, std::filesystem::file_time_type>;
+        std::map<PipelineKey, std::shared_ptr<const DX12MaterialPipeline>, std::less<>> m_pipelines;
         DX12GeometryCache                   m_geometryCache;
         DX12TextureCache                    m_textureCache;
     };

@@ -70,7 +70,6 @@ namespace UwU_Engine
             ? MeshFactory::CreateSphereWire(0.0f, 0.0f, 0.0f, 1.0f, color)
             : MeshFactory::CreateAabbWire(0.0f, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f, color);
         MaterialDesc material;
-        material.baseColor = color;
         material.shaderPath = m_shaderPath;
         material.shaderSourceCode = m_shader->GetData().sourceCode;
 

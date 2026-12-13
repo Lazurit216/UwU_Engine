@@ -41,7 +41,9 @@ namespace UwU_Engine
         void DrawMeshAssetPicker(MeshRendererComponent& mesh);
         void DrawMaterialAssetPicker(MeshRendererComponent& mesh);
         void AddDefaultMeshRenderer(World& world, EntityId entity);
-        void ApplyMeshRendererColor(MeshRendererComponent& mesh);
+        void DrawMaterialEditor(MeshRendererComponent& mesh);
+        std::array<char, 96> m_instanceName{};
+        std::string m_materialEditorError;
         void SetMeshResourcePath(MeshRendererComponent& mesh, const std::filesystem::path& path);
         void SetMaterialResourcePath(MeshRendererComponent& mesh, const std::filesystem::path& path);
         void SetEntityParent(World& world, EntityId entity, EntityId parent);

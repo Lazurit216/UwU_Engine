@@ -101,6 +101,42 @@ namespace
         }
     };
 
+    void CheckAutoReload(Fixture& f)
+    {
+        const auto module = f.root / "Scripts/wave_arena.lua";
+        const auto source = Read(module);
+        f.scripts.BeginPlay(f.world);
+        f.Tick(70);
+        auto* target = f.world.GetComponent<TransformComponent>(3);
+        const auto* beacon = f.world.GetComponent<TransformComponent>(1);
+        Check(target && beacon, "first wave spawned");
+        target->x = beacon->x;
+        target->y = beacon->y;
+        target->z = beacon->z;
+        f.Tick(1);
+        const auto entities = f.world.GetEntities();
+        Check(f.scripts.GameText().starts_with("Wave 1/3   Beacon 2 HP"), "beacon took one hit");
+
+        auto edited = source;
+        for (auto field : {"waves", "beacon_hp"})
+        {
+            const auto definition = edited.find(std::string(field) + " = { type");
+            edited.replace(edited.find("default = 3", definition), 11, "default = 5");
+        }
+        Write(module, edited);
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+        do
+        {
+            f.scripts.PollReload(f.world, &f.jobs);
+            f.jobs.CollectCompleted();
+            f.scripts.Update(f.world, &f.input, 0.f);
+            if (f.scripts.GameText().starts_with("Wave 1/5   Beacon 4 HP")) break;
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        } while (std::chrono::steady_clock::now() < deadline);
+        Check(f.world.GetEntities() == entities && f.scripts.GameText().starts_with("Wave 1/5   Beacon 4 HP"),
+            "saving Lua updates waves and HP in Play and preserves damage and targets");
+    }
+
     void Run(Fixture& f, const fs::path& assets)
     {
         auto& s = f.scripts;
@@ -183,9 +219,7 @@ namespace
         s.BeginPlay(w);
         f.Tick(72);
         Check(w.EntityCount() == 2, "broken prefab leaves no partial entity");
-        auto fast = originalPrefab;
-        fast.replace(fast.find("0.75"), 4, "3.75");
-        Write(prefab, fast);
+        Write(prefab, R"({"entities":[{"transform":{},"script":{"module":"Scripts/wave_target.lua","fields":{"speed":3.75}}}]})");
         f.Tick(65);
         Check(w.EntityCount() == 5 && std::get<double>(w.GetComponent<ScriptComponent>(3)->fields.at("speed")) == 3.75,
             "next spawn rereads repaired prefab");
@@ -247,13 +281,22 @@ return {
 
 int main(int argc, char** argv)
 {
-    if (argc != 2) { std::cerr << "Usage: ScriptingChecks <Assets directory>\n"; return 2; }
+    const bool autoOnly = argc == 3 && std::string_view(argv[2]) == "--auto-reload";
+    if (argc != 2 && !autoOnly) { std::cerr << "Usage: ScriptingChecks <Assets directory> [--auto-reload]\n"; return 2; }
     Logger::Init();
     int code = 0;
     try
     {
-        Fixture f(fs::absolute(argv[1]));
-        Run(f, fs::absolute(argv[1]));
+        const auto assets = fs::absolute(argv[1]);
+        {
+            Fixture f(assets);
+            CheckAutoReload(f);
+        }
+        if (!autoOnly)
+        {
+            Fixture f(assets);
+            Run(f, assets);
+        }
     }
     catch (const std::exception& e) { std::cerr << "FAIL " << e.what() << '\n'; code = 1; }
     Logger::Shutdown();

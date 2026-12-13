@@ -268,7 +268,7 @@ namespace UwU_Engine
             return;
         }
 
-        if (m_renderSystem.Render(m_world, ctx.renderer))
+        if (m_renderSystem.Render(m_world, ctx.renderer, ctx.jobs))
             m_physicsDebugRenderSystem.Render(m_world, ctx.renderer);
 
         if (ImGui::GetCurrentContext() && (m_pendingScene || m_renderSystem.IsLoadingResources()))
@@ -407,7 +407,7 @@ namespace UwU_Engine
 
         m_world.AddComponent<MeshRendererComponent>(
             entity,
-            MeshRendererComponent{ MeshFactory::CreateTriangle(1.0f, color), std::move(material) });
+            MeshRendererComponent{ MeshFactory::CreateTriangle(1.0f), std::move(material) });
 
         UWU_ENGINE_INFO("[Gameplay] Entity {} created ({})", entity, name);
         return entity;
@@ -426,7 +426,7 @@ namespace UwU_Engine
 
         m_world.AddComponent<MeshRendererComponent>(
             entity,
-            MeshRendererComponent{ MeshFactory::CreatePrimitive(primitive, color), std::move(material) });
+            MeshRendererComponent{ MeshFactory::CreatePrimitive(primitive), std::move(material) });
 
         UWU_ENGINE_INFO("[Gameplay] Entity {} created ({})", entity, name);
         return entity;

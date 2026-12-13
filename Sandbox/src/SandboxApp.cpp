@@ -18,18 +18,30 @@ public:
 protected:
     bool OnInit() override
     {
-        std::wstring shaderBase;
-        std::string configBase;
-        if (IsDebuggerPresent())
+        namespace fs = std::filesystem;
+        std::wstring executable(MAX_PATH, L'\0');
+        for (;;)
         {
-            UWU_INFO("Debugger detected - using source-tree path");
-            shaderBase = L"..\\..\\Sandbox\\src\\";
-            configBase = "..\\..\\Sandbox\\src\\";
+            const auto length = GetModuleFileNameW(nullptr, executable.data(), static_cast<DWORD>(executable.size()));
+            if (length == 0)
+            {
+                UWU_ENGINE_ERROR("[Sandbox] GetModuleFileNameW failed (Win32 error {})", GetLastError());
+                return false;
+            }
+            if (length < executable.size())
+            {
+                executable.resize(length);
+                break;
+            }
+            executable.resize(executable.size() * 2);
         }
-        const std::wstring shaderPath = shaderBase + L"Assets\\Shaders\\Color.hlsl";
-        const std::string configPath= configBase+ "engine_config.json";
-        m_cfg.Load(configPath);
-        const std::string scenePath = configBase + m_cfg.GetString("sandbox.scene", "Assets\\Scenes\\test_cubes_40_static.json");
+        // Visual Studio starts in Sandbox/src. Packaged runs use the files beside Sandbox.exe.
+        fs::path base = fs::path(executable).parent_path();
+        if (IsDebuggerPresent() && fs::is_regular_file("engine_config.json"))
+            base = fs::current_path();
+        const auto shaderPath = (base / "Assets/Shaders/Color.hlsl").wstring();
+        m_cfg.Load((base / "engine_config.json").string());
+        const auto scenePath = (base / m_cfg.GetString("sandbox.scene", "Assets\\Scenes\\test_cubes_40_static.json")).string();
 
         Window* win0 = m_windowManager.Create(
             { m_cfg.GetInt("windows.primary.width",  1280),
