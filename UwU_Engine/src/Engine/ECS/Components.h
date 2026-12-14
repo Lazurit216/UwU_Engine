@@ -24,11 +24,6 @@ namespace UwU_Engine
         float rotationZ = 0.0f;
     };
 
-    struct SpinComponent
-    {
-        float degreesPerSecondZ = 0.0f;
-    };
-
     struct TagComponent
     {
         std::string name;
@@ -161,5 +156,9 @@ namespace UwU_Engine
     {
         float moveSpeed = 1.4f;
         float jumpSpeed = 3.0f;
+
+        // Runtime commands only. A jump survives frames with no physics step.
+        Vector3 moveInput{ 0.0f, 0.0f, 0.0f };
+        bool jumpRequested = false;
     };
 }

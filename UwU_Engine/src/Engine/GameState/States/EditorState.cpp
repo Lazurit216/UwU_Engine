@@ -19,12 +19,21 @@ namespace UwU_Engine
 {
     namespace
     {
+        bool BlueButton(const char* label, ImVec2 size)
+        {
+            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4{ 0.06f, 0.36f, 0.76f, 1.0f });
+            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4{ 0.10f, 0.45f, 0.90f, 1.0f });
+            ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4{ 0.04f, 0.27f, 0.61f, 1.0f });
+            const bool pressed = ImGui::Button(label, size);
+            ImGui::PopStyleColor(3);
+            return pressed;
+        }
+
         bool IsMouseEvent(EventType type)
         {
             return type == EventType::MouseMoved
                 || type == EventType::MouseButtonPressed
-                || type == EventType::MouseButtonReleased
-                || type == EventType::MouseWheel;
+                || type == EventType::MouseButtonReleased;
         }
 
         bool IsKeyboardEvent(EventType type)
@@ -116,27 +125,32 @@ namespace UwU_Engine
                 && filename.find(".material") != std::string::npos;
         }
 
+        bool IsJsonAssetIn(const std::filesystem::path& path, const char* folder)
+        {
+            if (!HasExtension(path, { ".json" }) || IsMaterialAssetPath(path))
+                return false;
+            auto parent = path.parent_path();
+            while (parent.has_relative_path() && parent.parent_path().filename() != "Assets")
+                parent = parent.parent_path();
+            return parent.filename() == folder;
+        }
+
+        bool IsPrefabAssetPath(const std::filesystem::path& path)
+        {
+            return IsJsonAssetIn(path, "Prefabs");
+        }
+
         bool IsSceneAssetPath(const std::filesystem::path& path)
         {
-            if (!HasExtension(path, { ".json" }))
-                return false;
-
-            if (path.filename().string().starts_with("__editor_"))
-                return false;
-
-            for (const auto& part : path)
-            {
-                if (part == "Scenes")
-                    return true;
-            }
-
-            return false;
+            return IsJsonAssetIn(path, "Scenes") && !path.filename().string().starts_with("__editor_");
         }
 
         const char* AssetTypeLabel(const std::filesystem::path& path)
         {
             if (IsMeshAssetPath(path)) return "Mesh";
             if (IsMaterialAssetPath(path)) return "Material";
+            if (IsPrefabAssetPath(path)) return "Prefab";
+            if (HasExtension(path, { ".lua" })) return "Lua";
             if (IsSceneAssetPath(path)) return "Scene";
             if (HasExtension(path, { ".png", ".jpg", ".jpeg", ".tga", ".bmp" })) return "Texture";
             if (HasExtension(path, { ".hlsl" })) return "Shader";
@@ -148,10 +162,41 @@ namespace UwU_Engine
         {
             if (IsMeshAssetPath(path)) return ImVec4{ 0.70f, 0.86f, 1.00f, 1.0f };
             if (IsMaterialAssetPath(path)) return ImVec4{ 1.00f, 0.78f, 0.42f, 1.0f };
+            if (IsPrefabAssetPath(path)) return ImVec4{ 0.36f, 0.68f, 1.00f, 1.0f };
+            if (HasExtension(path, { ".lua" })) return ImVec4{ 0.43f, 0.86f, 0.83f, 1.0f };
             if (IsSceneAssetPath(path)) return ImVec4{ 0.74f, 1.00f, 0.66f, 1.0f };
             if (HasExtension(path, { ".png", ".jpg", ".jpeg", ".tga", ".bmp" })) return ImVec4{ 0.95f, 0.72f, 1.00f, 1.0f };
             if (HasExtension(path, { ".hlsl" })) return ImVec4{ 0.60f, 0.82f, 1.00f, 1.0f };
             return ImVec4{ 0.84f, 0.86f, 0.90f, 1.0f };
+        }
+
+        void DrawAssetTile(const std::filesystem::path& path, bool folder, ImVec2 pos, float width)
+        {
+            auto* draw = ImGui::GetWindowDrawList();
+            const float cx = pos.x + width * 0.5f;
+            const float y = pos.y + 6.0f;
+            const ImU32 color = folder ? IM_COL32(241, 192, 93, 255) : ImGui::GetColorU32(AssetTypeColor(path));
+            if (folder)
+            {
+                draw->AddRectFilled({cx - 21, y + 4}, {cx - 2, y + 16}, IM_COL32(202, 143, 57, 255), 3);
+                draw->AddRectFilled({cx - 21, y + 9}, {cx + 21, y + 35}, IM_COL32(202, 143, 57, 255), 3);
+                draw->AddRectFilled({cx - 21, y + 13}, {cx + 21, y + 35}, color, 3);
+            }
+            else
+            {
+                draw->AddRectFilled({cx - 14, y}, {cx + 5, y + 36}, color, 2);
+                draw->AddRectFilled({cx - 14, y + 9}, {cx + 14, y + 36}, color, 2);
+                draw->AddTriangleFilled({cx + 6, y}, {cx + 14, y + 8}, {cx + 6, y + 8}, color);
+                for (float line : {16.0f, 21.0f, 26.0f})
+                    draw->AddRectFilled({cx - 9, y + line}, {cx + 8, y + line + 2}, IM_COL32(25, 30, 40, 135));
+            }
+            const auto name = path.filename().string();
+            const auto size = ImGui::CalcTextSize(name.c_str());
+            const float start = (std::max)(pos.x + 3, cx - size.x * 0.5f);
+            const float end = pos.x + width - 3;
+            ImGui::RenderTextEllipsis(draw, {start, y + 41}, {end, y + 41 + size.y}, end, name.c_str(), nullptr, &size);
+            const char* type = folder ? "Folder" : AssetTypeLabel(path);
+            draw->AddText({cx - ImGui::CalcTextSize(type).x * 0.5f, y + 43 + size.y}, color, type);
         }
 
     }
@@ -159,8 +204,6 @@ namespace UwU_Engine
     EditorState::EditorState(std::shared_ptr<GameplayState> gameplayState, std::string scenePath, bool startInPlay)
         : m_gameplayState(std::move(gameplayState))
         , m_assetsRoot(GameplayState::ResolveAssetsRoot(scenePath))
-        , m_currentScenePath(std::filesystem::path(scenePath).lexically_normal())
-        , m_playSnapshotPath((m_assetsRoot / "Scenes" / "__editor_play_snapshot.json").lexically_normal())
         , m_startInPlay(startInPlay)
     {
     }
@@ -170,7 +213,6 @@ namespace UwU_Engine
         if (m_gameplayState)
         {
             m_gameplayState->OnEnter(ctx);
-            m_debugDrawEnabled = m_gameplayState->IsPhysicsDebugVisible();
             SelectFirstEntity(m_gameplayState->GetWorld());
         }
 
@@ -180,6 +222,9 @@ namespace UwU_Engine
 
     void EditorState::OnExit(const StateContext& ctx)
     {
+        m_prefab.reset();
+        m_playSnapshot = {};
+        m_simulationEnabled = false;
         if (m_gameplayState)
             m_gameplayState->OnExit(ctx);
         UWU_ENGINE_INFO("[Editor] Exited");
@@ -202,12 +247,18 @@ namespace UwU_Engine
         if (ImGui::GetCurrentContext())
         {
             const ImGuiIO& io = ImGui::GetIO();
-            if (m_gameplayState && !io.WantTextInput && !m_gameplayState->IsSceneLoading()
-                && e.GetType() == EventType::KeyPressed && static_cast<KeyPressedEvent&>(e).GetKeyCode() == VK_F6)
+            if (e.GetType() == EventType::MouseWheel)
             {
-                m_reloadRequest = true;
-                e.Handled = true;
-                return true;
+                // WantCaptureMouse describes the last UI frame. Use the actual wheel position instead.
+                const auto& wheel = static_cast<const MouseWheelEvent&>(e);
+                const auto origin = ImGui::GetMainViewport()->Pos;
+                const ImVec2 pos{ origin.x + wheel.GetX(), origin.y + wheel.GetY() };
+                const auto* scene = ImGui::DockBuilderGetNode(m_sceneDockNodeId);
+                ImGuiWindow* hovered = nullptr;
+                ImGui::FindHoveredWindowEx(pos, true, &hovered, nullptr);
+                e.Handled = !scene || !scene->Rect().Contains(pos) || hovered != nullptr
+                    || ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup);
+                return e.Handled;
             }
             if (m_gameplayState && !io.WantTextInput && e.GetType() == EventType::KeyReleased
                 && static_cast<KeyReleasedEvent&>(e).GetKeyCode() == VK_F8)
@@ -229,6 +280,9 @@ namespace UwU_Engine
             }
         }
 
+        if (!m_simulationEnabled && e.GetType() == EventType::KeyPressed
+            && static_cast<KeyPressedEvent&>(e).GetKeyCode() == VK_ESCAPE)
+            return false;
         return m_gameplayState ? m_gameplayState->OnEvent(ctx, e) : false;
     }
 
@@ -244,21 +298,16 @@ namespace UwU_Engine
             return StateTransition::None();
 
         UpdateStatistics(dt);
-        auto& scripts = m_gameplayState->Scripts();
-        if (m_reloadRequest && !m_gameplayState->IsSceneLoading())
-            scripts.RequestReload(ctx.jobs, *m_reloadRequest);
-        m_reloadRequest.reset();
         // Pending entity IDs belong to the current world. A loaded scene can reuse them.
         ApplyPendingEditorOperations(m_gameplayState->GetWorld());
         ApplyPendingSceneLoad();
         if (!m_gameplayState->IsSceneLoading())
-            scripts.PollReload(m_gameplayState->GetWorld(), ctx.jobs);
+            m_gameplayState->Scripts().PollReload(m_gameplayState->GetWorld(), ctx.jobs);
         if (m_startInPlay && !m_gameplayState->IsSceneLoading())
         {
             m_startInPlay = false;
-            TogglePlayMode();
+            if (m_gameplayState->HasScene()) TogglePlayMode();
         }
-        m_gameplayState->SetPhysicsDebugVisible(m_debugDrawEnabled);
 
         StateTransition transition = StateTransition::None();
         if (m_simulationEnabled && !m_gameplayState->IsSceneLoading())
@@ -284,8 +333,8 @@ namespace UwU_Engine
     void EditorState::DrawEditorUi(const StateContext& ctx)
     {
         UWU_PROFILE_ZONE("Editor UI");
+        DrawToolbar(ctx);
         DrawDockspace();
-        DrawToolbar(ctx.renderer);
 
         if (!m_gameplayState)
             return;
@@ -336,14 +385,15 @@ namespace UwU_Engine
             ImGuiDockNodeFlags_PassthruCentralNode);
     }
 
-    void EditorState::DrawToolbar(IRenderer* renderer)
+    void EditorState::DrawToolbar(const StateContext& ctx)
     {
         if (!ImGui::BeginMainMenuBar())
             return;
 
+        const bool sceneReady = m_gameplayState && m_gameplayState->HasScene() && !m_gameplayState->IsSceneLoading();
         if (ImGui::BeginMenu("File"))
         {
-            if (ImGui::MenuItem("Save Scene", nullptr, false, m_gameplayState && !m_gameplayState->IsSceneLoading()))
+            if (ImGui::MenuItem("Save Scene", nullptr, false, sceneReady && !m_simulationEnabled))
                 SaveCurrentScene();
             DrawLoadSceneMenu();
             if (ImGui::MenuItem("Rescan Assets"))
@@ -351,47 +401,38 @@ namespace UwU_Engine
             ImGui::EndMenu();
         }
 
-        ImGui::Separator();
-        ImGui::BeginDisabled(!m_gameplayState || m_gameplayState->IsSceneLoading());
-        if (ImGui::Button(m_simulationEnabled ? "Edit" : "Play"))
-            TogglePlayMode();
-        ImGui::EndDisabled();
-        ImGui::SameLine();
-        ImGui::BeginDisabled(!m_gameplayState || m_gameplayState->IsSceneLoading());
-        if (ImGui::Button("Reload Scripts")) m_reloadRequest = true;
-        if (m_gameplayState && ImGui::IsItemHovered())
-            ImGui::SetTooltip("F6  |  %s", m_gameplayState->Scripts().Status().c_str());
-        if (m_simulationEnabled)
-        {
-            ImGui::SameLine();
-            if (ImGui::Button("Reload + Restart")) m_reloadRequest = false;
-        }
-        ImGui::EndDisabled();
-        ImGui::SameLine();
-        ImGui::Checkbox("Debug Draw", &m_debugDrawEnabled);
-        if (renderer)
-        {
-            ImGui::SameLine();
-            bool vsync = renderer->IsVSyncEnabled();
-            if (ImGui::Checkbox("VSync", &vsync))
-                renderer->SetVSyncEnabled(vsync);
-        }
-
-        if (m_gameplayState)
-        {
-            ImGui::SameLine();
-            bool parallelMaterials = m_gameplayState->ParallelMaterials();
-            if (ImGui::Checkbox("Parallel material preparation (F8)", &parallelMaterials))
-                m_gameplayState->SetParallelMaterials(parallelMaterials);
-            bool spatialCulling = m_gameplayState->IsSpatialCullingEnabled();
-            if (ImGui::Checkbox("Spatial Grid", &spatialCulling))
-                m_gameplayState->SetSpatialCullingEnabled(spatialCulling);
-        }
-
-        ImGui::SameLine();
-        ImGui::Text("Selected: %u", m_selectedEntity);
-
         ImGui::EndMainMenuBar();
+
+        const float height = ImGui::GetFrameHeight() + 2.0f * ImGui::GetStyle().WindowPadding.y;
+        if (ImGui::BeginViewportSideBar("##EditorOptions", ImGui::GetMainViewport(), ImGuiDir_Up,
+            height, ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoScrollbar))
+        {
+            if (m_gameplayState)
+            {
+                bool debugDraw = m_gameplayState->IsPhysicsDebugVisible();
+                if (ImGui::Checkbox("Debug Draw", &debugDraw))
+                    m_gameplayState->SetPhysicsDebugVisible(debugDraw);
+            }
+            if (ctx.renderer)
+            {
+                if (m_gameplayState) ImGui::SameLine();
+                bool vsync = ctx.renderer->IsVSyncEnabled();
+                if (ImGui::Checkbox("VSync", &vsync))
+                    ctx.renderer->SetVSyncEnabled(vsync);
+            }
+            if (m_gameplayState)
+            {
+                ImGui::SameLine();
+                bool parallelMaterials = m_gameplayState->ParallelMaterials();
+                if (ImGui::Checkbox("Parallel material preparation (F8)", &parallelMaterials))
+                    m_gameplayState->SetParallelMaterials(parallelMaterials);
+                ImGui::SameLine();
+                bool spatialCulling = m_gameplayState->IsSpatialCullingEnabled();
+                if (ImGui::Checkbox("Spatial Grid", &spatialCulling))
+                    m_gameplayState->SetSpatialCullingEnabled(spatialCulling);
+            }
+        }
+        ImGui::End();
     }
 
     void EditorState::SaveCurrentScene()
@@ -402,17 +443,17 @@ namespace UwU_Engine
             return;
         }
 
-        if (m_currentScenePath.empty())
-            m_currentScenePath = (m_assetsRoot / "Scenes" / "scene_test_saved.json").lexically_normal();
+        const auto& path = m_gameplayState->GetScenePath();
+        if (path.empty()) return;
 
-        if (m_gameplayState->SaveSceneToFile(m_currentScenePath.string()))
+        if (m_gameplayState->SaveSceneToFile(path))
         {
-            UWU_ENGINE_INFO("[Editor] Scene saved to '{}'", m_currentScenePath.string());
+            UWU_ENGINE_INFO("[Editor] Scene saved to '{}'", path);
             RefreshAssets();
         }
         else
         {
-            UWU_ENGINE_WARN("[Editor] Failed to save scene '{}'", m_currentScenePath.string());
+            UWU_ENGINE_WARN("[Editor] Failed to save scene '{}'", path);
         }
     }
 
@@ -423,19 +464,18 @@ namespace UwU_Engine
 
         if (!m_simulationEnabled)
         {
-            if (m_gameplayState->SaveSceneToFile(m_playSnapshotPath.string()))
-            {
-                m_gameplayState->SetScriptPlay(true);
-                m_simulationEnabled = true;
-                UWU_ENGINE_INFO("[Editor] Play mode enabled");
-            }
+            auto snapshot = SceneSerializer::Capture(m_gameplayState->GetWorld());
+            if (!m_gameplayState->Scripts().ValidateScene(snapshot)) return;
+            m_playSnapshot = std::move(snapshot);
+            m_gameplayState->SetScriptPlay(true);
+            m_simulationEnabled = true;
+            UWU_ENGINE_INFO("[Editor] Play mode enabled");
             return;
         }
 
+        // Restore in Update, after the frame using the current drawables has finished.
         m_simulationEnabled = false;
-        m_reloadRequest.reset();
         m_gameplayState->SetScriptPlay(false);
-        m_gameplayState->RequestSceneLoad(m_playSnapshotPath.string(), false);
         UWU_ENGINE_INFO("[Editor] Returning to edit mode");
     }
 
@@ -452,7 +492,7 @@ namespace UwU_Engine
 
             hasScenes = true;
             const std::string label = ToAssetLabel(m_assetsRoot, path);
-            const bool selected = path.lexically_normal() == m_currentScenePath;
+            const bool selected = m_gameplayState && path == m_gameplayState->GetScenePath();
             if (ImGui::MenuItem(label.c_str(), nullptr, selected))
                 QueueSceneLoad(path);
         }
@@ -491,12 +531,27 @@ namespace UwU_Engine
             | ImGuiWindowFlags_AlwaysAutoResize
             | ImGuiWindowFlags_NoSavedSettings;
 
-        ImGui::SetNextWindowPos(ImVec2(scenePos.x + 8.0f, scenePos.y + 28.0f), ImGuiCond_Always);
+        const ImVec2 controlsPos{ scenePos.x + 8.0f, scenePos.y + 28.0f };
+        ImGui::SetNextWindowPos(controlsPos, ImGuiCond_Always);
+        ImGui::SetNextWindowBgAlpha(0.78f);
+        ImGui::Begin("Scene Playback", nullptr, overlayFlags);
+
+        ImGui::BeginDisabled(!m_gameplayState->HasScene() || m_gameplayState->IsSceneLoading());
+        if (BlueButton(m_simulationEnabled ? "Edit" : "Play", ImVec2(64.0f, 0.0f)))
+            TogglePlayMode();
+        if (m_simulationEnabled)
+        {
+            ImGui::SameLine();
+            if (ImGui::Button("Reload + Restart"))
+                m_gameplayState->Scripts().RequestReload(ctx.jobs, false);
+        }
+        ImGui::EndDisabled();
+        const float toolsX = controlsPos.x + ImGui::GetWindowWidth() + ImGui::GetStyle().ItemSpacing.x;
+        ImGui::End();
+
+        ImGui::SetNextWindowPos({ toolsX, controlsPos.y }, ImGuiCond_Always);
         ImGui::SetNextWindowBgAlpha(0.78f);
         ImGui::Begin("Scene Controls", nullptr, overlayFlags);
-
-        if (m_simulationEnabled && !m_gameplayState->Scripts().GameText().empty())
-            ImGui::TextUnformatted(m_gameplayState->Scripts().GameText().c_str());
         ImGui::RadioButton("Move", &m_gizmoOperation, 0);
         ImGui::SameLine();
         ImGui::RadioButton("Rotate", &m_gizmoOperation, 1);
@@ -517,7 +572,22 @@ namespace UwU_Engine
 
         ImGui::End();
 
-        DrawSelectedGizmo(ctx, world, scenePos, sceneSize);
+        constexpr float margin = 8.0f;
+        const float barWidth = sceneSize.x - 2.0f * margin;
+        if (m_simulationEnabled && barWidth >= ImGui::GetStyle().WindowMinSize.x
+            && !m_gameplayState->Scripts().GameText().empty())
+        {
+            ImGui::SetNextWindowPos({ scenePos.x + margin, scenePos.y + sceneSize.y - margin },
+                ImGuiCond_Always, { 0.0f, 1.0f });
+            ImGui::SetNextWindowSize({ barWidth, 0.0f }, ImGuiCond_Always);
+            ImGui::SetNextWindowBgAlpha(0.78f);
+            if (ImGui::Begin("Scene Script Text", nullptr,
+                overlayFlags | ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoFocusOnAppearing))
+                ImGui::TextWrapped("%s", m_gameplayState->Scripts().GameText().c_str());
+            ImGui::End();
+        }
+
+        if (!m_prefab) DrawSelectedGizmo(ctx, world, scenePos, sceneSize);
     }
 
     void EditorState::DrawSelectedGizmo(const StateContext& ctx, World& world, const ImVec2& scenePos, const ImVec2& sceneSize)
@@ -627,13 +697,15 @@ namespace UwU_Engine
             return;
         }
 
-        if (ImGui::Button("Create Empty"))
+        if (ImGui::Button("Create Empty") && LeavePrefab())
         {
             const EntityId entity = world.CreateEntity();
             world.AddComponent<TagComponent>(entity, TagComponent{ "New Entity" });
             world.AddComponent<TransformComponent>(entity);
             m_selectedEntity = entity;
         }
+        ImGui::SameLine();
+        ImGui::Text("Selected: %u", m_selectedEntity);
 
         ImGui::Separator();
         const auto entities = world.GetEntities();
@@ -672,7 +744,7 @@ namespace UwU_Engine
             flags |= ImGuiTreeNodeFlags_Leaf;
 
         const bool open = ImGui::TreeNodeEx(label.c_str(), flags);
-        if (ImGui::IsItemClicked())
+        if (ImGui::IsItemClicked() && LeavePrefab())
             m_selectedEntity = entity;
 
         if (open)
@@ -689,13 +761,37 @@ namespace UwU_Engine
         }
     }
 
-    void EditorState::DrawScriptInspector(ScriptComponent& script)
+    void EditorState::DrawScriptInspector(World& world, EntityId entity, bool readOnly)
     {
-        if (!ImGui::CollapsingHeader("Lua behavior", ImGuiTreeNodeFlags_DefaultOpen)) return;
-        ImGui::TextWrapped("%s", script.module.c_str());
+        auto* component = world.GetComponent<ScriptComponent>(entity);
+        if (!ImGui::CollapsingHeader("Lua behavior", component ? ImGuiTreeNodeFlags_DefaultOpen : 0)) return;
+
+        ImGui::BeginDisabled(readOnly);
+        if (ImGui::BeginCombo("Module", component ? component->module.c_str() : "<none>"))
+        {
+            if (ImGui::Selectable("<none>", !component) && component)
+            {
+                world.RemoveComponent<ScriptComponent>(entity);
+                component = nullptr;
+            }
+            for (const auto& file : m_assetEntries)
+            {
+                if (file.extension() != ".lua") continue;
+                const auto module = file.lexically_relative(m_assetsRoot).generic_string();
+                if (!module.starts_with("Scripts/") || !m_gameplayState->Scripts().Schema(module)) continue;
+                const bool selected = component && module == component->module;
+                if (ImGui::Selectable(module.c_str(), selected) && !selected)
+                    component = &world.AddComponent<ScriptComponent>(entity, ScriptComponent{ module, {} });
+            }
+            ImGui::EndCombo();
+        }
+        ImGui::EndDisabled();
+        if (!component) return;
+
+        auto& script = *component;
         const auto* schema = m_gameplayState->Scripts().Schema(script.module);
         if (!schema) { ImGui::TextUnformatted("Module unavailable. See Console."); return; }
-        ImGui::BeginDisabled(m_simulationEnabled);
+        ImGui::BeginDisabled(readOnly);
         for (const auto& [name, spec] : *schema)
         {
             auto saved = script.fields.find(name);
@@ -736,8 +832,10 @@ namespace UwU_Engine
             if (changed) script.fields[name] = std::move(value);
             if (script.fields.contains(name))
             {
-                ImGui::SameLine();
                 ImGui::PushID(name.c_str());
+                if (ImGui::GetContentRegionAvail().x > ImGui::GetItemRectSize().x
+                    + ImGui::CalcTextSize("Use Lua default").x + 20.0f)
+                    ImGui::SameLine();
                 if (ImGui::SmallButton("Use Lua default")) script.fields.erase(name);
                 ImGui::PopID();
             }
@@ -745,21 +843,135 @@ namespace UwU_Engine
         ImGui::EndDisabled();
     }
 
+    bool EditorState::LeavePrefab()
+    {
+        if (!m_prefab) return true;
+        if (!SceneSerializer::Matches(m_prefab->world, m_prefab->initial))
+        {
+            m_prefab->error = "Save or discard your prefab changes first.";
+            ImGui::SetWindowFocus("Inspector");
+            return false;
+        }
+        m_prefab.reset();
+        return true;
+    }
+
+    void EditorState::OpenPrefab(const std::filesystem::path& path, bool addToScene)
+    {
+        if (!LeavePrefab()) return;
+
+        try
+        {
+            const auto modified = std::filesystem::last_write_time(path);
+            std::optional<ScriptComponent> script;
+            const auto source = SceneSerializer::ReadPrefab(path, script);
+            std::string error;
+            if (!m_gameplayState->Scripts().ValidateScene(source, &error))
+                throw std::runtime_error(error);
+
+            if (addToScene)
+            {
+                auto& world = m_gameplayState->GetWorld();
+                const auto entity = world.ReserveEntity();
+                SceneSerializer::ApplyPrefab(world, entity, source, m_gameplayState->m_shaderPath);
+                m_selectedEntity = entity;
+            }
+            else
+            {
+                PrefabEdit draft;
+                draft.path = path;
+                draft.modified = modified;
+                draft.entity = draft.world.ReserveEntity();
+                SceneSerializer::ApplyPrefab(draft.world, draft.entity, source, {});
+                draft.initial = SceneSerializer::Capture(draft.world);
+                m_prefab = std::move(draft);
+            }
+            ImGui::SetWindowFocus("Inspector");
+            m_assetError.clear();
+        }
+        catch (const std::exception& e)
+        {
+            m_assetError = std::format("{}: {}", path.filename().string(), e.what());
+            UWU_ENGINE_ERROR("[Editor] {}", m_assetError);
+        }
+    }
+
+    bool EditorState::SavePrefabChanges()
+    {
+        auto& draft = *m_prefab;
+        try
+        {
+            if (std::filesystem::last_write_time(draft.path) != draft.modified)
+                throw std::runtime_error("File changed on disk. Discard and reopen to load it.");
+
+            const auto snapshot = SceneSerializer::Capture(draft.world);
+            std::string error;
+            if (!m_gameplayState->Scripts().ValidateScene(snapshot, &error))
+                throw std::runtime_error(error);
+            SceneSerializer::SavePrefab(draft.path, draft.initial, snapshot);
+            UWU_ENGINE_INFO("[Editor] Saved prefab '{}'", draft.path.string());
+            return true;
+        }
+        catch (const std::exception& e)
+        {
+            draft.error = e.what();
+            UWU_ENGINE_ERROR("[Editor] Cannot save prefab '{}': {}", draft.path.string(), draft.error);
+            return false;
+        }
+    }
+
     void EditorState::DrawInspector(World& world)
     {
-        ImGui::Begin("Inspector");
-
-        if (m_selectedEntity == kInvalidEntity || !world.IsAlive(m_selectedEntity))
+        if (!ImGui::Begin("Inspector"))
         {
-            ImGui::TextUnformatted("No entity selected");
             ImGui::End();
             return;
         }
 
-        if (auto* script = world.GetComponent<ScriptComponent>(m_selectedEntity))
-            DrawScriptInspector(*script);
+        if (m_prefab)
+        {
+            const float width = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.5f;
+            const bool compact = width < ImGui::CalcTextSize("Discard prefab changes").x
+                + 2.0f * ImGui::GetStyle().FramePadding.x;
+            const bool save = BlueButton(compact ? "Save" : "Save prefab changes", ImVec2(width, 0));
+            if (compact && ImGui::IsItemHovered()) ImGui::SetTooltip("Save prefab changes");
+            ImGui::SameLine();
+            const bool discard = ImGui::Button(compact ? "Discard" : "Discard prefab changes", ImVec2(-1, 0));
+            if (compact && ImGui::IsItemHovered()) ImGui::SetTooltip("Discard prefab changes");
+            if (discard || (save && SavePrefabChanges()))
+                m_prefab.reset();
+        }
 
-        if (auto* tag = world.GetComponent<TagComponent>(m_selectedEntity))
+        if (m_prefab)
+        {
+            auto& draft = *m_prefab;
+            ImGui::TextWrapped("Prefab: %s", draft.path.filename().string().c_str());
+            if (!draft.error.empty()) ImGui::TextWrapped("%s", draft.error.c_str());
+            ImGui::Separator();
+            ImGui::PushID(draft.path.string().c_str());
+            if (ImGui::BeginChild("PrefabComponents"))
+                DrawEntityInspector(draft.world, draft.entity, true);
+            ImGui::EndChild();
+            ImGui::PopID();
+        }
+        else if (m_selectedEntity != kInvalidEntity && world.IsAlive(m_selectedEntity))
+        {
+            DrawEntityInspector(world, m_selectedEntity, false);
+            ImGui::Separator();
+            if (ImGui::Button("Delete Entity"))
+            {
+                QueueDestroyEntity(m_selectedEntity);
+                m_selectedEntity = kInvalidEntity;
+            }
+        }
+        else ImGui::TextUnformatted("No entity selected");
+
+        ImGui::End();
+    }
+
+    void EditorState::DrawEntityInspector(World& world, EntityId entity, bool prefab)
+    {
+        if (auto* tag = world.GetComponent<TagComponent>(entity))
         {
             std::array<char, 128> buffer{};
             const size_t copyLength = (std::min)(buffer.size() - 1, tag->name.size());
@@ -769,14 +981,15 @@ namespace UwU_Engine
         }
         else if (ImGui::Button("Add Tag"))
         {
-            world.AddComponent<TagComponent>(m_selectedEntity, TagComponent{ "Entity" });
+            world.AddComponent<TagComponent>(entity, TagComponent{ "Entity" });
         }
 
         ImGui::Separator();
-        if (auto* transform = world.GetComponent<TransformComponent>(m_selectedEntity))
+        DrawScriptInspector(world, entity, !prefab && m_simulationEnabled);
+        if (auto* transform = world.GetComponent<TransformComponent>(entity))
             DrawTransform(*transform);
 
-        if (auto* mesh = world.GetComponent<MeshRendererComponent>(m_selectedEntity))
+        if (auto* mesh = world.GetComponent<MeshRendererComponent>(entity))
         {
             if (ImGui::CollapsingHeader("Mesh Renderer", ImGuiTreeNodeFlags_DefaultOpen))
             {
@@ -786,13 +999,19 @@ namespace UwU_Engine
                 ImGui::Text("Material: %s", mesh->materialResourcePath.empty() ? "<embedded>" : mesh->materialResourcePath.c_str());
                 DrawMeshAssetPicker(*mesh);
                 DrawMaterialAssetPicker(*mesh);
-                DrawMaterialEditor(*mesh);
+                // The material editor writes external assets immediately. Only edit local values in a draft.
+                if (!prefab) DrawMaterialEditor(*mesh);
+                else if (mesh->materialResourcePath.empty())
+                    ImGui::ColorEdit4("Base color", &mesh->material.baseColor.r);
                 if (ImGui::Button("Remove Mesh Renderer"))
-                    QueueRemoveMeshRenderer(m_selectedEntity);
+                {
+                    if (prefab) world.RemoveComponent<MeshRendererComponent>(entity);
+                    else QueueRemoveMeshRenderer(entity);
+                }
             }
         }
 
-        if (auto* camera = world.GetComponent<CameraComponent>(m_selectedEntity))
+        if (auto* camera = world.GetComponent<CameraComponent>(entity))
         {
             if (ImGui::CollapsingHeader("Camera", ImGuiTreeNodeFlags_DefaultOpen))
             {
@@ -802,11 +1021,11 @@ namespace UwU_Engine
                 ImGui::DragFloat("Near", &camera->nearPlane, 0.01f, 0.001f, camera->farPlane);
                 ImGui::DragFloat("Far", &camera->farPlane, 1.0f, camera->nearPlane + 0.01f, 5000.0f);
                 if (ImGui::Button("Remove Camera"))
-                    world.RemoveComponent<CameraComponent>(m_selectedEntity);
+                    world.RemoveComponent<CameraComponent>(entity);
             }
         }
 
-        if (auto* body = world.GetComponent<RigidbodyComponent>(m_selectedEntity))
+        if (auto* body = world.GetComponent<RigidbodyComponent>(entity))
         {
             if (ImGui::CollapsingHeader("Rigidbody", ImGuiTreeNodeFlags_DefaultOpen))
             {
@@ -825,11 +1044,11 @@ namespace UwU_Engine
                 ImGui::Checkbox("Static", &body->isStatic);
                 ImGui::DragFloat("Damping", &body->linearDamping, 0.01f, 0.0f, 10.0f);
                 if (ImGui::Button("Remove Rigidbody"))
-                    world.RemoveComponent<RigidbodyComponent>(m_selectedEntity);
+                    world.RemoveComponent<RigidbodyComponent>(entity);
             }
         }
 
-        if (auto* collider = world.GetComponent<ColliderComponent>(m_selectedEntity))
+        if (auto* collider = world.GetComponent<ColliderComponent>(entity))
         {
             if (ImGui::CollapsingHeader("Collider", ImGuiTreeNodeFlags_DefaultOpen))
             {
@@ -844,34 +1063,31 @@ namespace UwU_Engine
                 ImGui::DragFloat("Bounciness", &collider->bounciness, 0.01f, 0.0f, 1.0f);
                 ImGui::DragFloat("Friction", &collider->friction, 0.01f, 0.0f, 1.0f);
                 if (ImGui::Button("Remove Collider"))
-                    world.RemoveComponent<ColliderComponent>(m_selectedEntity);
+                    world.RemoveComponent<ColliderComponent>(entity);
             }
         }
 
-        if (auto* controller = world.GetComponent<PlayerControllerComponent>(m_selectedEntity))
+        if (auto* controller = world.GetComponent<PlayerControllerComponent>(entity))
         {
             if (ImGui::CollapsingHeader("Player Controller", ImGuiTreeNodeFlags_DefaultOpen))
             {
+                ImGui::TextUnformatted("Lua: ctx.move(entity, x, z), ctx.jump(entity)");
+                const auto* body = world.GetComponent<RigidbodyComponent>(entity);
+                if (!body || body->isStatic || !world.HasComponent<TransformComponent>(entity))
+                    ImGui::TextWrapped("Movement requires a Transform and a dynamic Rigidbody.");
+                else if (!world.HasComponent<ColliderComponent>(entity))
+                    ImGui::TextWrapped("Add a Collider to detect ground for jumping.");
                 ImGui::DragFloat("Move Speed", &controller->moveSpeed, 0.01f, 0.0f, 20.0f);
                 ImGui::DragFloat("Jump Speed", &controller->jumpSpeed, 0.01f, 0.0f, 30.0f);
                 if (ImGui::Button("Remove Player Controller"))
-                    world.RemoveComponent<PlayerControllerComponent>(m_selectedEntity);
+                    world.RemoveComponent<PlayerControllerComponent>(entity);
             }
         }
 
-        if (auto* hierarchy = world.GetComponent<HierarchyComponent>(m_selectedEntity))
-            DrawHierarchyComponent(world, m_selectedEntity, *hierarchy);
+        if (auto* hierarchy = world.GetComponent<HierarchyComponent>(entity))
+            DrawHierarchyComponent(world, entity, *hierarchy);
 
-        DrawComponentButtons(world, m_selectedEntity);
-
-        ImGui::Separator();
-        if (ImGui::Button("Delete Entity"))
-        {
-            QueueDestroyEntity(m_selectedEntity);
-            m_selectedEntity = kInvalidEntity;
-        }
-
-        ImGui::End();
+        DrawComponentButtons(world, entity, prefab);
     }
 
     void EditorState::DrawTransform(TransformComponent& transform)
@@ -884,9 +1100,12 @@ namespace UwU_Engine
         ImGui::DragFloat3("Rotation", &transform.rotationX, 0.01f);
     }
 
-    void EditorState::DrawComponentButtons(World& world, EntityId entity)
+    void EditorState::DrawComponentButtons(World& world, EntityId entity, bool prefab)
     {
-        if (ImGui::Button("Add Component"))
+        ImGui::Spacing();
+        ImGui::Separator();
+        ImGui::Spacing();
+        if (BlueButton("Add Component", ImVec2(-1, ImGui::GetFrameHeight() * 1.35f)))
             ImGui::OpenPopup("AddComponentPopup");
 
         if (ImGui::BeginPopup("AddComponentPopup"))
@@ -925,7 +1144,7 @@ namespace UwU_Engine
                     world.AddComponent<RigidbodyComponent>(entity);
                 world.AddComponent<PlayerControllerComponent>(entity);
             }
-            if (ImGui::MenuItem(hasHierarchy ? "Hierarchy already exists" : "Add Hierarchy", nullptr, false, !hasHierarchy))
+            if (!prefab && ImGui::MenuItem(hasHierarchy ? "Hierarchy already exists" : "Add Hierarchy", nullptr, false, !hasHierarchy))
                 world.AddComponent<HierarchyComponent>(entity);
             ImGui::EndPopup();
         }
@@ -1373,13 +1592,16 @@ namespace UwU_Engine
             return;
         }
 
-        if (ImGui::Button("Rescan Assets"))
-            RefreshAssets();
-        if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("Re-read the Assets folder from disk");
+        if (ImGui::RadioButton("Tree", !m_assetGrid)) m_assetGrid = false;
         ImGui::SameLine();
-        ImGui::Text("%s", m_assetsRoot.string().c_str());
-        ImGui::Separator();
+        if (ImGui::RadioButton("Explorer", m_assetGrid)) m_assetGrid = true;
+        ImGui::SameLine();
+        if (ImGui::Button("Rescan Assets"))
+        {
+            RefreshAssets();
+            m_assetError.clear();
+        }
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", m_assetsRoot.string().c_str());
 
         if (!m_assetDirectories.contains(m_assetsRoot))
         {
@@ -1387,23 +1609,54 @@ namespace UwU_Engine
             ImGui::End();
             return;
         }
-
-        ImGui::BeginChild("AssetBrowser", ImVec2(0, 0), false, ImGuiWindowFlags_HorizontalScrollbar);
-        const ImGuiTableFlags tableFlags =
-            ImGuiTableFlags_RowBg
-            | ImGuiTableFlags_BordersInnerV
-            | ImGuiTableFlags_Resizable
-            | ImGuiTableFlags_SizingStretchProp;
-        if (ImGui::BeginTable("AssetBrowserTable", 2, tableFlags))
+        if (!m_assetError.empty())
         {
-            ImGui::TableSetupColumn("Name", ImGuiTableColumnFlags_WidthStretch, 0.72f);
-            ImGui::TableSetupColumn("Type", ImGuiTableColumnFlags_WidthStretch, 0.28f);
-            ImGui::TableHeadersRow();
-            DrawAssetDirectory(m_assetsRoot);
-            ImGui::EndTable();
+            if (ImGui::SmallButton("Dismiss")) m_assetError.clear();
+            ImGui::SameLine();
+            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4{ 1.0f, 0.53f, 0.43f, 1.0f });
+            ImGui::TextWrapped("%s", m_assetError.c_str());
+            ImGui::PopStyleColor();
         }
-        ImGui::EndChild();
 
+        if (m_assetGrid)
+        {
+            if (!m_assetDirectories.contains(m_assetFolder)) m_assetFolder = m_assetsRoot;
+            ImGui::BeginDisabled(m_assetFolder == m_assetsRoot);
+            if (ImGui::SmallButton("Up")) m_assetFolder = m_assetFolder.parent_path();
+            ImGui::EndDisabled();
+            ImGui::SameLine();
+            if (ImGui::SmallButton("Assets")) m_assetFolder = m_assetsRoot;
+            auto current = m_assetsRoot;
+            for (const auto& part : m_assetFolder.lexically_relative(m_assetsRoot))
+            {
+                if (part == ".") break;
+                current /= part;
+                ImGui::SameLine();
+                ImGui::TextDisabled(">");
+                ImGui::SameLine();
+                ImGui::PushID(current.string().c_str());
+                if (ImGui::SmallButton(part.string().c_str())) m_assetFolder = current;
+                ImGui::PopID();
+            }
+            ImGui::Separator();
+            DrawAssetGrid();
+        }
+        else
+        {
+            ImGui::Separator();
+            ImGui::BeginChild("AssetBrowser", ImVec2(0, 0), 0, ImGuiWindowFlags_HorizontalScrollbar);
+            const ImGuiTableFlags flags = ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV
+                | ImGuiTableFlags_Resizable | ImGuiTableFlags_SizingStretchProp;
+            if (ImGui::BeginTable("AssetBrowserTable", 2, flags))
+            {
+                ImGui::TableSetupColumn("Name", ImGuiTableColumnFlags_WidthStretch, 0.72f);
+                ImGui::TableSetupColumn("Type", ImGuiTableColumnFlags_WidthStretch, 0.28f);
+                ImGui::TableHeadersRow();
+                DrawAssetDirectory(m_assetsRoot);
+                ImGui::EndTable();
+            }
+            ImGui::EndChild();
+        }
         ImGui::End();
     }
 
@@ -1428,24 +1681,93 @@ namespace UwU_Engine
             ImGui::PopID();
         }
         for (const auto& path : entries.files)
-            DrawAssetFile(path);
+        {
+            ImGui::TableNextRow();
+            ImGui::TableSetColumnIndex(0);
+            ImGui::PushStyleColor(ImGuiCol_Text, AssetTypeColor(path));
+            ImGui::Selectable(path.filename().string().c_str(), path == m_selectedAsset, ImGuiSelectableFlags_SpanAllColumns);
+            ImGui::PopStyleColor();
+            HandleAssetItem(path);
+            ImGui::TableSetColumnIndex(1);
+            ImGui::TextDisabled("%s", AssetTypeLabel(path));
+        }
     }
 
-    void EditorState::DrawAssetFile(const std::filesystem::path& path)
+    void EditorState::DrawAssetGrid()
     {
-        ImGui::TableNextRow();
-        ImGui::TableSetColumnIndex(0);
+        ImGui::PushID(m_assetFolder.string().c_str());
+        if (ImGui::BeginChild("Grid"))
+        {
+            const auto& entries = m_assetDirectories.at(m_assetFolder);
+            const int folders = static_cast<int>(entries.folders.size());
+            const int count = folders + static_cast<int>(entries.files.size());
+            if (!count) ImGui::TextDisabled("This folder is empty");
+            const auto spacing = ImGui::GetStyle().ItemSpacing;
+            const float available = ImGui::GetContentRegionAvail().x;
+            const int columns = (std::max)(1, static_cast<int>((available + spacing.x) / (124 + spacing.x)));
+            const float width = std::floor((available + spacing.x) / columns - spacing.x);
+            const float height = 55.0f + 2.0f * ImGui::GetTextLineHeight();
+            ImGuiListClipper rows;
+            rows.Begin((count + columns - 1) / columns, height + spacing.y);
+            while (rows.Step())
+            {
+                for (int i = rows.DisplayStart * columns; i < (std::min)(count, rows.DisplayEnd * columns); ++i)
+                {
+                    if (i % columns) ImGui::SameLine();
+                    const bool folder = i < folders;
+                    const auto& path = folder ? entries.folders[i] : entries.files[i - folders];
+                    ImGui::PushID(path.string().c_str());
+                    const auto pos = ImGui::GetCursorScreenPos();
+                    ImGui::PushStyleColor(ImGuiCol_Header, ImVec4{ 0.13f, 0.30f, 0.52f, 1.0f });
+                    ImGui::Selectable("##tile", path == m_selectedAsset, 0, ImVec2(width, height));
+                    ImGui::PopStyleColor();
+                    DrawAssetTile(path, folder, pos, width);
+                    if (folder)
+                    {
+                        if (ImGui::IsItemClicked())
+                        {
+                            if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) m_assetFolder = path;
+                            m_selectedAsset = path;
+                        }
+                        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", path.string().c_str());
+                    }
+                    else HandleAssetItem(path);
+                    ImGui::PopID();
+                }
+            }
+        }
+        ImGui::EndChild();
+        ImGui::PopID();
+    }
 
-        const ImVec4 color = AssetTypeColor(path);
-        ImGui::PushStyleColor(ImGuiCol_Text, color);
-        if (ImGui::Selectable(path.filename().string().c_str(), false, ImGuiSelectableFlags_SpanAllColumns))
-            OpenAssetFile(path);
-        ImGui::PopStyleColor();
-        if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("%s", path.string().c_str());
+    void EditorState::HandleAssetItem(const std::filesystem::path& path)
+    {
+        if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) m_selectedAsset = path;
+        if (ImGui::IsItemClicked())
+        {
+            m_selectedAsset = path;
+            if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
+            {
+                m_assetError.clear();
+                if (IsPrefabAssetPath(path)) OpenPrefab(path, false);
+                else if (IsSceneAssetPath(path)) QueueSceneLoad(path);
+                else OpenAssetFile(path);
+            }
+        }
 
-        ImGui::TableSetColumnIndex(1);
-        ImGui::TextDisabled("%s", AssetTypeLabel(path));
+        if (ImGui::BeginPopupContextItem())
+        {
+            if (IsPrefabAssetPath(path))
+            {
+                const bool canAdd = !m_simulationEnabled && m_gameplayState->HasScene()
+                    && !m_gameplayState->IsSceneLoading() && !m_playSnapshot.document;
+                if (ImGui::MenuItem("Add to Scene", nullptr, false, canAdd))
+                    OpenPrefab(path, true);
+            }
+            if (ImGui::MenuItem("Open File")) OpenAssetFile(path);
+            ImGui::EndPopup();
+        }
+        else if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", path.string().c_str());
     }
 
     void EditorState::DrawStatistics(World& world)
@@ -1576,18 +1898,21 @@ namespace UwU_Engine
         if (!m_gameplayState)
             return;
 
-        m_reloadRequest.reset();
-        m_gameplayState->SetScriptPlay(false);
+        if (m_simulationEnabled) TogglePlayMode();
         m_gameplayState->RequestSceneLoad(path.lexically_normal().string());
-        m_simulationEnabled = false;
     }
 
     void EditorState::ApplyPendingSceneLoad()
     {
         const auto applied = m_gameplayState->ApplyPendingSceneLoad();
+        if (!m_simulationEnabled && m_playSnapshot.document)
+        {
+            if (!applied.value_or(false) && m_gameplayState->ApplyScene(m_playSnapshot, true))
+                SelectFirstEntity(m_gameplayState->GetWorld());
+            m_playSnapshot = {};
+        }
         if (applied.value_or(false))
         {
-            m_currentScenePath = m_gameplayState->GetScenePath();
             SelectFirstEntity(m_gameplayState->GetWorld());
         }
     }

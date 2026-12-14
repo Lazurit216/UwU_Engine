@@ -1,6 +1,8 @@
 #include "uwupch.h"
 #include "GamePauseState.h"
 
+#include <imgui.h>
+
 namespace UwU_Engine
 {
     void GamePauseState::OnEnter(const StateContext& ctx)
@@ -14,27 +16,17 @@ namespace UwU_Engine
         UWU_ENGINE_INFO("[GamePause] Exited");
     }
 
-    void GamePauseState::OnPause(const StateContext& ctx)
-    {
-        // Another state pushed on top of pause — unlikely but handle cleanly
-        UWU_ENGINE_INFO("[GamePause] Paused");
-    }
-
     bool GamePauseState::OnEvent(const StateContext& ctx, Event& e)
     {
-        EventDispatcher d(e);
-        d.Dispatch<KeyPressedEvent>(std::bind(&GamePauseState::OnKeyPressed, this, std::placeholders::_1), EventType::KeyPressed);
-
-        return e.Handled;
-    }
-    void GamePauseState::OnKeyPressed(KeyPressedEvent& ke)
-    {
-        if (ke.GetKeyCode() == VK_ESCAPE)
+        if (e.GetType() == EventType::KeyPressed)
         {
-            UWU_ENGINE_INFO("[GamePause] Escape — resuming gameplay");
-            m_shouldPop = true;
-            ke.Handled = true;  // prevent Gameplay below from seeing this
+            if (static_cast<KeyPressedEvent&>(e).GetKeyCode() == VK_ESCAPE)
+                m_shouldPop = true;
+            e.Handled = true;
         }
+        else if (e.GetType() == EventType::KeyReleased)
+            e.Handled = true;
+        return e.Handled;
     }
 
     StateTransition GamePauseState::Update(const StateContext& ctx, float dt)
@@ -47,6 +39,13 @@ namespace UwU_Engine
 
     void GamePauseState::Render(const StateContext& ctx)
     {
-        // TODO: draw pause overlay with ImGui
+        if (!ImGui::GetCurrentContext()) return;
+        ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+        if (ImGui::Begin("Paused", nullptr, ImGuiWindowFlags_AlwaysAutoResize
+            | ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoCollapse))
+        {
+            if (ImGui::Button("Resume (Esc)")) m_shouldPop = true;
+        }
+        ImGui::End();
     }
 }

@@ -9,6 +9,7 @@ namespace UwU_Engine
 {
     class World;
     class InputManager;
+    class PhysicsSystem;
     class JobSystem;
     struct SceneAsset;
 
@@ -19,10 +20,10 @@ namespace UwU_Engine
         ~ScriptSystem();
         void Initialize(const std::filesystem::path& assetsRoot, const std::wstring& fallbackShader);
         void Shutdown();
-        bool ValidateScene(const SceneAsset& scene) const;
+        bool ValidateScene(const SceneAsset& scene, std::string* error = nullptr) const;
         void BeginPlay(World& world);
         void EndPlay();
-        void Update(World& world, const InputManager* input, float dt);
+        void Update(World& world, const InputManager* input, float dt, const PhysicsSystem* physics = nullptr);
         void RequestReload(JobSystem* jobs, bool preserveState = true);
         void PollReload(World& world, JobSystem* jobs);
         void CancelReload();

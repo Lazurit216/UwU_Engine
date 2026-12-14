@@ -26,7 +26,7 @@ namespace UwU_Engine
     private:
         void DrawEditorUi(const StateContext& ctx);
         void DrawDockspace();
-        void DrawToolbar(IRenderer* renderer);
+        void DrawToolbar(const StateContext& ctx);
         void SaveCurrentScene();
         void TogglePlayMode();
         void DrawLoadSceneMenu();
@@ -35,8 +35,12 @@ namespace UwU_Engine
         void DrawHierarchy(World& world);
         void DrawEntityNode(World& world, EntityId entity);
         void DrawInspector(World& world);
+        void DrawEntityInspector(World& world, EntityId entity, bool prefab);
+        void OpenPrefab(const std::filesystem::path& path, bool addToScene);
+        bool SavePrefabChanges();
+        bool LeavePrefab();
         void DrawTransform(TransformComponent& transform);
-        void DrawComponentButtons(World& world, EntityId entity);
+        void DrawComponentButtons(World& world, EntityId entity, bool prefab);
         void DrawHierarchyComponent(World& world, EntityId entity, HierarchyComponent& hierarchy);
         void DrawMeshAssetPicker(MeshRendererComponent& mesh);
         void DrawMaterialAssetPicker(MeshRendererComponent& mesh);
@@ -60,20 +64,34 @@ namespace UwU_Engine
         void DrawConsole();
         void DrawStatistics(World& world);
         void DrawAssetDirectory(const std::filesystem::path& directory);
-        void DrawAssetFile(const std::filesystem::path& path);
+        void DrawAssetGrid();
+        void HandleAssetItem(const std::filesystem::path& path);
         void RefreshAssets();
         void QueueSceneLoad(const std::filesystem::path& path);
         void ApplyPendingSceneLoad();
         void OpenAssetFile(const std::filesystem::path& path) const;
         void SelectFirstEntity(World& world);
-        void DrawScriptInspector(ScriptComponent& script);
+        void DrawScriptInspector(World& world, EntityId entity, bool readOnly);
 
     private:
         std::shared_ptr<GameplayState> m_gameplayState;
         EntityId m_selectedEntity = kInvalidEntity;
         std::filesystem::path m_assetsRoot;
-        std::filesystem::path m_currentScenePath;
-        std::filesystem::path m_playSnapshotPath;
+        std::filesystem::path m_assetFolder;
+        std::filesystem::path m_selectedAsset;
+        bool m_assetGrid = false;
+        std::string m_assetError;
+        struct PrefabEdit
+        {
+            std::filesystem::path path;
+            std::filesystem::file_time_type modified;
+            World world;
+            EntityId entity = kInvalidEntity;
+            SceneAsset initial;
+            std::string error;
+        };
+        std::optional<PrefabEdit> m_prefab;
+        SceneAsset m_playSnapshot;
         std::vector<std::filesystem::path> m_assetEntries;
         struct AssetDirectory
         {
@@ -82,10 +100,8 @@ namespace UwU_Engine
         };
         std::unordered_map<std::filesystem::path, AssetDirectory> m_assetDirectories;
 
-        std::optional<bool> m_reloadRequest;
         bool m_startInPlay = false;
         bool m_simulationEnabled = false;
-        bool m_debugDrawEnabled = true;
         bool m_dockLayoutBuilt = false;
         uint32_t m_sceneDockNodeId = 0;
         bool m_showTraceLogs = true;

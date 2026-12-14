@@ -106,7 +106,9 @@ namespace UwU_Engine::Scripting
         for (const auto& [name, value] : script.fields)
         {
             const auto field = it->second.fields.find(name);
-            if (field == it->second.fields.end() || !Accepts(field->second, value))
+            if (field == it->second.fields.end())
+                throw std::runtime_error(script.module + ": unknown script.fields." + name);
+            if (!Accepts(field->second, value))
                 throw std::runtime_error(script.module + ": invalid field '" + name + "'");
         }
     }

@@ -19,6 +19,7 @@
     },
     {
       "id": 2,
+      "script": { "module": "Scripts/rotate.lua", "fields": { "speed_z": -1.7 } },
       "tag": { "name": "Player child triangle" },
       "transform": { "x": 1.05, "y": 0.0, "z": 0.0, "rotationZ": 0.0, "scaleX": 0.45, "scaleY": 0.45, "scaleZ": 1.0 },
       "meshRenderer": {
@@ -35,6 +36,7 @@
     },
     {
       "id": 3,
+      "script": { "module": "Scripts/rotate.lua", "fields": { "speed_z": 1.4, "bob_amplitude": 0.08 } },
       "tag": { "name": "Auto spinner" },
       "transform": { "x": -0.20, "y": 0.28, "z": 0.0, "rotationZ": 0.0, "scaleX": 0.34, "scaleY": 0.34, "scaleZ": 1.0 },
       "meshRenderer": {
@@ -77,6 +79,7 @@
     },
     {
       "id": 6,
+      "script": { "module": "Scripts/player_controller.lua" },
       "tag": { "name": "Shiba model" },
       "transform": { "x": -1.25, "y": -0.32, "z": -0.05, "rotationX": 0.0, "rotationY": 1.5708, "rotationZ": 0.0, "scaleX": 1.25, "scaleY": 1.25, "scaleZ": 1.25 },
       "meshRenderer": {
@@ -154,6 +157,7 @@
     },
     {
       "id": 9,
+      "script": { "module": "Scripts/rolling_sphere.lua" },
       "tag": { "name": "Physics sphere" },
       "transform": { "x": -0.45, "y": -0.54, "z": 0.0, "rotationX": 0.0, "rotationY": 0.0, "rotationZ": 0.0, "scaleX": 0.35, "scaleY": 0.35, "scaleZ": 0.35 },
       "meshRenderer": {
@@ -184,6 +188,7 @@
     },
     {
       "id": 10,
+      "script": { "module": "Scripts/rotate.lua", "fields": { "speed_y": 0.35 } },
       "tag": { "name": "Physics box" },
       "transform": { "x": -1.55, "y": 0.70, "z": 0.18, "rotationX": 0.0, "rotationY": 0.0, "rotationZ": 0.0, "scaleX": 0.38, "scaleY": 0.38, "scaleZ": 0.38 },
       "meshRenderer": {

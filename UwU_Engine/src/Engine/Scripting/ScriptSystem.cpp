@@ -5,6 +5,7 @@
 #include "Engine/ECS/SceneSerializer.h"
 #include "Engine/Input/InputManager.h"
 #include "Engine/Jobs/JobSystem.h"
+#include "Engine/Physics/PhysicsSystem.h"
 #include "Engine/Profiling.h"
 
 namespace UwU_Engine
@@ -56,11 +57,11 @@ namespace UwU_Engine
             catch (const std::exception& e) { result.error = e.what(); }
         }
 
-        Vector3 ReadPosition(sol::table position)
+        Vector3 ReadVector(sol::table value)
         {
-            Vector3 p{position.get<float>("x"), position.get<float>("y"), position.get<float>("z")};
+            Vector3 p{value.get<float>("x"), value.get<float>("y"), value.get<float>("z")};
             if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z))
-                throw std::runtime_error("invalid position");
+                throw std::runtime_error("expected a finite x, y, z vector");
             return p;
         }
 
@@ -84,6 +85,7 @@ namespace UwU_Engine
         std::unique_ptr<Runtime> active;
         World* world = nullptr;
         const InputManager* input = nullptr;
+        const PhysicsSystem* physics = nullptr;
         uint64_t generation = 1;
         std::unordered_set<EntityId> spawned;
         std::vector<Spawn> spawns;
@@ -116,6 +118,13 @@ namespace UwU_Engine
             return world && generation == handle.generation && world->IsAlive(handle.id);
         }
 
+        PlayerControllerComponent* Controller(Handle h) const
+        {
+            if (!Alive(h) || !world->HasComponent<TransformComponent>(h.id)) return nullptr;
+            const auto* body = world->GetComponent<RigidbodyComponent>(h.id);
+            return body && !body->isStatic ? world->GetComponent<PlayerControllerComponent>(h.id) : nullptr;
+        }
+
         void Bind(Runtime& runtime)
         {
             auto& ctx = runtime.context;
@@ -129,15 +138,62 @@ namespace UwU_Engine
             ctx.set_function("set_position", [this](Handle h, sol::table position) {
                 auto* t = Alive(h) ? world->GetComponent<TransformComponent>(h.id) : nullptr;
                 if (!t) return false;
-                auto p = ReadPosition(position);
+                auto p = ReadVector(position);
                 t->x = p.x; t->y = p.y; t->z = p.z;
                 return true;
+            });
+            ctx.set_function("get_rotation", [this](Handle h) -> sol::object {
+                auto& lua = active->lua;
+                const auto* t = Alive(h) ? world->GetComponent<TransformComponent>(h.id) : nullptr;
+                if (!t) return sol::make_object(lua, sol::nil);
+                return lua.create_table_with("x", t->rotationX, "y", t->rotationY, "z", t->rotationZ);
+            });
+            ctx.set_function("set_rotation", [this](Handle h, sol::table rotation) {
+                auto* t = Alive(h) ? world->GetComponent<TransformComponent>(h.id) : nullptr;
+                if (!t) return false;
+                const auto r = ReadVector(rotation);
+                t->rotationX = r.x; t->rotationY = r.y; t->rotationZ = r.z;
+                return true;
+            });
+            ctx.set_function("add_velocity", [this](Handle h, sol::table delta) {
+                auto* body = Alive(h) ? world->GetComponent<RigidbodyComponent>(h.id) : nullptr;
+                if (!body || body->isStatic) return false;
+                body->velocity += ReadVector(delta);
+                return true;
+            });
+            ctx.set_function("get_sphere_radius", [this](Handle h) {
+                if (!Alive(h)) return 0.f;
+                const auto* t = world->GetComponent<TransformComponent>(h.id);
+                const auto* c = world->GetComponent<ColliderComponent>(h.id);
+                return t && c && c->type == ColliderType::Sphere ? PhysicsSystem::ComputeWorldSphereRadius(*t, *c) : 0.f;
+            });
+            ctx.set_function("move", [this](Handle h, double x, double z) {
+                auto* controller = Controller(h);
+                if (!controller) return false;
+                const double length = std::hypot(x, z);
+                if (!std::isfinite(length)) throw std::runtime_error("invalid move direction");
+                const double scale = (std::max)(1.0, length);
+                controller->moveInput = { static_cast<float>(x / scale), 0.f, static_cast<float>(z / scale) };
+                return true;
+            });
+            ctx.set_function("is_grounded", [this](Handle h) {
+                return Alive(h) && physics && physics->IsGrounded(h.id);
+            });
+            ctx.set_function("jump", [this](Handle h) {
+                auto* controller = Controller(h);
+                if (!controller || controller->jumpRequested || !physics || !physics->IsGrounded(h.id))
+                    return false;
+                controller->jumpRequested = true;
+                return true;
+            });
+            ctx.set_function("input_down", [this](const std::string& action) {
+                return input && input->IsActionDown(action);
             });
             ctx.set_function("input_pressed", [this](const std::string& action) {
                 return input && input->IsActionPressed(action);
             });
             ctx.set_function("find_nearby", [this](sol::table origin, double radius, const std::string& tag) {
-                const auto p = ReadPosition(origin);
+                const auto p = ReadVector(origin);
                 if (!(radius >= 0) || !std::isfinite(radius)) throw std::runtime_error("invalid query radius");
                 std::vector<std::pair<double, EntityId>> hits;
                 world->ForEach<TagComponent, TransformComponent>([&](EntityId id, const TagComponent& t, const TransformComponent& pos) {
@@ -152,7 +208,7 @@ namespace UwU_Engine
                 return list;
             });
             ctx.set_function("spawn_prefab", [this](const std::string& name, sol::table position) -> sol::object {
-                const auto p = ReadPosition(position);
+                const auto p = ReadVector(position);
                 try
                 {
                     fs::path path(name);
@@ -305,7 +361,7 @@ namespace UwU_Engine
         ++m_impl->generation;
     }
 
-    bool ScriptSystem::ValidateScene(const SceneAsset& scene) const
+    bool ScriptSystem::ValidateScene(const SceneAsset& scene, std::string* error) const
     {
         try
         {
@@ -314,7 +370,8 @@ namespace UwU_Engine
         }
         catch (const std::exception& e)
         {
-            UWU_ENGINE_ERROR("[Lua] Invalid scene behavior: {}", e.what());
+            if (error) *error = e.what();
+            else UWU_ENGINE_ERROR("[Lua] Invalid scene behavior: {}", e.what());
             return false;
         }
     }
@@ -324,16 +381,21 @@ namespace UwU_Engine
         m_impl->world = &world;
     }
 
-    void ScriptSystem::Update(World& world, const InputManager* input, float dt)
+    void ScriptSystem::Update(World& world, const InputManager* input, float dt, const PhysicsSystem* physics)
     {
         UWU_PROFILE_ZONE("Lua tick");
         if (m_impl->world != &world) return;
+        // Movement is sampled each frame and held across any intervening physics steps.
+        world.ForEach<PlayerControllerComponent>([](EntityId, PlayerControllerComponent& controller) {
+            controller.moveInput = { 0.f, 0.f, 0.f };
+        });
         if (!world.ComponentCount<ScriptComponent>())
         {
             m_impl->active->instances.clear();
             return;
         }
         m_impl->input = input;
+        m_impl->physics = physics;
         std::vector<EntityId> ids;
         world.ForEach<ScriptComponent>([&](EntityId id, const auto&) { ids.push_back(id); });
         std::sort(ids.begin(), ids.end());
@@ -341,6 +403,7 @@ namespace UwU_Engine
             if (const auto* script = world.GetComponent<ScriptComponent>(id)) m_impl->Tick(id, *script, dt);
         std::erase_if(m_impl->active->instances, [&](const auto& item) { return !world.HasComponent<ScriptComponent>(item.first); });
         m_impl->input = nullptr;
+        m_impl->physics = nullptr;
     }
 
     void ScriptSystem::RequestReload(JobSystem* jobs, bool preserveState)

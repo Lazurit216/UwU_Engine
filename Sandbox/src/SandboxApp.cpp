@@ -59,6 +59,13 @@ protected:
         r0->SetClearColor(bg0[0], bg0[1], bg0[2]);
 
         WindowContext c0;
+        c0.input.BindAction("PlayerMoveLeft", { VK_LEFT });
+        c0.input.BindAction("PlayerMoveRight", { VK_RIGHT });
+        c0.input.BindAction("PlayerMoveForward", { VK_UP });
+        c0.input.BindAction("PlayerMoveBackward", { VK_DOWN });
+        c0.input.BindAction("PlayerJump", { VK_SPACE });
+        c0.input.BindAction("Pulse", { VK_SPACE });
+        c0.input.BindAction("PushSphere", { 'F' });
         c0.window = win0;
         c0.renderer = std::move(r0);
         RegisterContext(std::move(c0));

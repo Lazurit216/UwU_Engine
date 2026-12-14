@@ -1,8 +1,7 @@
 {
   "engine": {
     "vsync": true,
-    "spatialCulling": false,
-    "logLevel": "Trace"
+    "spatialCulling": false
   },
   "windows": {
     "primary": {
@@ -10,17 +9,11 @@
       "height": 720,
       "title": "UwU Engine - Primary",
       "bgColor": [ 0.0, 0.0, 0.0 ]
-    },
-    "secondary": {
-      "width": 800,
-      "height": 600,
-      "title": "UwU Engine - Secondary",
-      "bgColor": [ 0.0, 0.0, 0.0 ]
     }
   },
-  "input": {
-    "moveSpeed": 0.6,
-    "scaleSpeed": 0.5,
-    "rotateSpeed": 1.8
+  "sandbox": {
+    "scene": "Assets/Scenes/test_cubes_40_static.json",
+    "startInPlay": false,
+    "parallelPhysics": true
   }
 }

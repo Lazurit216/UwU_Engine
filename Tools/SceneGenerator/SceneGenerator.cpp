@@ -45,8 +45,8 @@ namespace
                 result.camera = entity;
             if (!entity.contains("meshRenderer"))
                 continue;
-            if (cubeCount == result.cubes.size() || !entity.contains("spin"))
-                throw std::runtime_error("Expected four cube templates with spin");
+            if (cubeCount == result.cubes.size() || !entity.contains("script"))
+                throw std::runtime_error("Expected four cube templates with a rotation script");
             result.cubes[cubeCount++] = entity;
         }
 
@@ -131,7 +131,7 @@ namespace
                     transform["y"] = RoundPosition(transform.at("y").get<double>() - tileCenterY + offsetY);
 
                     spinning << ",\n    " << cube.dump();
-                    cube.erase("spin");
+                    cube.erase("script");
                     still << ",\n    " << cube.dump();
                 }
             }

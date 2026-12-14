@@ -1,10 +1,6 @@
 #include "uwupch.h"
 #include "Application.h"
 #include "Profiling.h"
-#include "GameState/States/LoadingState.h"
-#include "GameState/States/MainMenuState.h"
-#include "GameState/States/GameplayState.h"
-#include "GameState/States/GamePauseState.h"
 #include "Engine/Editor/ImGuiLayer.h"
 #include "Engine/Resources/ResourceManager.h"
 #include "Renderer/DirectX12/DX12Renderer.h" 
@@ -151,7 +147,7 @@ namespace UwU_Engine
 	void Application::RegisterContext(WindowContext&& ctx)
 	{
 		int idx = static_cast<int>(m_contexts.size());
-		m_contexts.emplace_back(std::move(ctx));// push_back(std::move(ctx));
+		m_contexts.emplace_back(std::move(ctx));
 		BindContextEvents(m_contexts.back(), idx);
 		UWU_ENGINE_INFO("Context {} registered", idx);
 	}
@@ -203,7 +199,7 @@ namespace UwU_Engine
 			m_stateManager.Render(sCtx);
 		}
 
-		// Per-context custom geometry hook (secondary triangle, UI, etc.)
+		// Per-context custom geometry hook.
 		OnContextRender(idx, ctx.renderer.get());
 
 		if (imguiRenderer)
@@ -226,13 +222,19 @@ namespace UwU_Engine
 		d.Dispatch<WindowRestoreEvent>(std::bind(&Application::OnWindowRestore, this, std::placeholders::_1, idx), EventType::WindowRestore);
 		d.Dispatch<WindowResizeEvent>(std::bind(&Application::OnWindowResize, this, std::placeholders::_1, idx), EventType::WindowResize);
 
-		m_contexts[idx].input.OnEvent(e);
+		// Let the editor route each wheel event before it contributes to camera zoom.
+		const bool wheel = e.GetType() == EventType::MouseWheel;
+		if (!wheel)
+			m_contexts[idx].input.OnEvent(e);
 
 		if (!e.Handled && idx == 0 && !m_contexts.empty())
 		{
 			StateContext sCtx{ m_contexts[0].renderer.get(), &m_contexts[0].input, &m_jobSystem };
 			m_stateManager.OnEvent(sCtx, e);
 		}
+
+		if (wheel && !e.Handled)
+			m_contexts[idx].input.OnEvent(e);
 	}
 
 	void Application::OnWindowClose(WindowCloseEvent& e, int idx)

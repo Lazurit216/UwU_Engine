@@ -243,11 +243,12 @@ namespace UwU_Engine
         // so diagnose misspelled components and malformed values before it enters the queue.
         void ValidatePrefabNode(const Json& node)
         {
+            if (!node.is_object()) throw std::runtime_error("prefab entity must be an object");
+            if (node.contains("hierarchy")) throw std::runtime_error("single-entity prefab cannot contain hierarchy links");
             using Keys = std::unordered_set<std::string>;
             static const std::unordered_map<std::string, Keys> members = {
                 {"tag", {"name"}},
                 {"transform", {"x","y","z","scaleX","scaleY","scaleZ","rotationX","rotationY","rotationZ"}},
-                {"spin", {"degreesPerSecondZ"}},
                 {"meshRenderer", {"primitive","meshPath","texturePath","materialPath","shaderPath","color"}},
                 {"camera", {"primary","orthographic","zoom","viewHalfWidth","viewHalfHeight","fovYRadians",
                     "nearPlane","farPlane","moveSpeed","zoomSpeed","rotateSpeed"}},
@@ -266,6 +267,8 @@ namespace UwU_Engine
                 auto membersIt = members.find(component);
                 if (membersIt == members.end() || !values.is_object())
                     throw std::runtime_error("invalid prefab component: " + component);
+                if (component == "script" && !values.contains("module"))
+                    throw std::runtime_error("prefab requires script.module");
                 for (const auto& [key, value] : values.items())
                 {
                     bool valid = membersIt->second.contains(key);
@@ -294,6 +297,40 @@ namespace UwU_Engine
                         throw std::runtime_error("unknown collider type: " + name);
                 }
             }
+            if (!node.contains("transform")) throw std::runtime_error("prefab requires a transform");
+        }
+
+        Json ReadPrefabRoot(const std::filesystem::path& path)
+        {
+            std::ifstream file(path);
+            if (!file) throw std::runtime_error("cannot open prefab file");
+
+            // JSON normally keeps only the last occurrence, hiding accidental duplicate overrides.
+            std::vector<std::unordered_set<std::string>> keys;
+            auto checkKeys = [&keys](int, Json::parse_event_t event, Json& value)
+            {
+                if (event == Json::parse_event_t::object_start) keys.emplace_back();
+                else if (event == Json::parse_event_t::object_end) keys.pop_back();
+                else if (event == Json::parse_event_t::key && !keys.back().insert(value.get<std::string>()).second)
+                    throw std::runtime_error("duplicate prefab key: " + value.get<std::string>());
+                return true;
+            };
+            Json root = Json::parse(file, checkKeys);
+            if (!root.is_object()) throw std::runtime_error("prefab root must be an object");
+            for (const auto& [key, value] : root.items())
+            {
+                if (key == "version")
+                {
+                    if (!value.is_number_integer() || value != 1)
+                        throw std::runtime_error("unsupported prefab version (expected 1)");
+                }
+                else if (key != "entities") throw std::runtime_error("unknown prefab key: " + key);
+            }
+            const auto entities = root.find("entities");
+            if (entities == root.end() || !entities->is_array() || entities->size() != 1)
+                throw std::runtime_error("prefab must contain exactly one entity in 'entities'");
+            ValidatePrefabNode(entities->front());
+            return root;
         }
 
         void ApplyComponents(World& world, EntityId entity, const Json& node, const std::wstring& fallbackShaderPath)
@@ -308,14 +345,6 @@ namespace UwU_Engine
             if (transform && transform->is_object())
                 world.AddComponent<TransformComponent>(entity, ReadTransform(*transform));
 
-            const Json* spin = FindMember(node, "spin");
-            if (spin && spin->is_object())
-            {
-                const float speed = ReadFloat(*spin, "degreesPerSecondZ", 0.0f);
-                if (std::isfinite(speed))
-                    world.AddComponent<SpinComponent>(entity, SpinComponent{ speed });
-            }
-
             const Json* meshRenderer = FindMember(node, "meshRenderer");
             if (meshRenderer && meshRenderer->is_object())
             {
@@ -325,6 +354,7 @@ namespace UwU_Engine
                     ReadString(*meshRenderer, "primitive", "Triangle"));
 
                 MeshData mesh = MeshFactory::CreatePrimitive(primitive);
+                mesh.primitive = primitive;
 
                 const std::string meshPath = ReadString(*meshRenderer, "meshPath");
                 const std::string texturePath = ReadString(*meshRenderer, "texturePath");
@@ -431,16 +461,10 @@ namespace UwU_Engine
         }
     }
 
-    bool SceneSerializer::Save(World& world, const std::string& filePath) const
+    static SceneDocument SerializeWorld(const World& world)
     {
-        const std::filesystem::path path(filePath);
-        if (path.has_parent_path())
-            std::filesystem::create_directories(path.parent_path());
-
-        Json root;
-        root["version"] = 1;
-        root["entities"] = Json::array();
-
+        SceneDocument document;
+        document.entities = Json::array();
         const auto entities = world.GetEntities();
         for (EntityId entity : entities)
         {
@@ -448,6 +472,7 @@ namespace UwU_Engine
             node["id"] = entity;
             if (const auto* script = world.GetComponent<ScriptComponent>(entity))
             {
+                document.scripts.push_back(*script);
                 Json fields = Json::object();
                 for (auto& [name, value] : script->fields)
                     std::visit([&](const auto& v) { fields[name] = v; }, value);
@@ -459,9 +484,6 @@ namespace UwU_Engine
 
             if (const auto* transform = world.GetComponent<TransformComponent>(entity))
                 node["transform"] = WriteTransform(*transform);
-
-            if (const auto* spin = world.GetComponent<SpinComponent>(entity))
-                node["spin"] = Json{ { "degreesPerSecondZ", spin->degreesPerSecondZ } };
 
             if (const auto* mesh = world.GetComponent<MeshRendererComponent>(entity))
             {
@@ -534,9 +556,38 @@ namespace UwU_Engine
                 };
             }
 
-            root["entities"].push_back(std::move(node));
+            document.entities.push_back(std::move(node));
+        }
+        return document;
+    }
+
+    SceneAsset SceneSerializer::Capture(const World& world)
+    {
+        SceneAsset scene;
+        scene.document = std::make_shared<SceneDocument>(SerializeWorld(world));
+        return scene;
+    }
+
+    bool SceneSerializer::Matches(const World& world, const SceneAsset& snapshot)
+    {
+        return snapshot.document && SerializeWorld(world).entities == snapshot.document->entities;
+    }
+
+    bool SceneSerializer::Save(World& world, const std::string& filePath) const
+    {
+        const std::filesystem::path path(filePath);
+        std::error_code error;
+        if (path.has_parent_path()) std::filesystem::create_directories(path.parent_path(), error);
+        if (error)
+        {
+            UWU_ENGINE_ERROR("[SceneSerializer] Cannot create directory for '{}': {}", filePath, error.message());
+            return false;
         }
 
+        Json root;
+        root["version"] = 1;
+        root["entities"] = SerializeWorld(world).entities;
+        const std::string json = root.dump(2);
         std::ofstream out(filePath, std::ios::trunc);
         if (!out.is_open())
         {
@@ -544,24 +595,15 @@ namespace UwU_Engine
             return false;
         }
 
-        out << root.dump(2) << '\n';
+        out << json << '\n';
         out.close();
         if (!out) { UWU_ENGINE_ERROR("[SceneSerializer] Failed to write {}", filePath); return false; }
         UWU_ENGINE_INFO("[SceneSerializer] Saved scene to '{}'", filePath);
         return true;
     }
 
-    bool SceneSerializer::Read(const std::string& filePath, SceneAsset& scene, std::string& error)
+    static bool ReadDocument(Json root, const std::string& filePath, SceneAsset& scene, std::string& error)
     {
-        UWU_PROFILE_ZONE("Read and parse scene");
-        std::ifstream file(filePath);
-        if (!file.is_open())
-        {
-            error = "cannot open scene file";
-            return false;
-        }
-
-        Json root = Json::parse(file);
         auto entities = root.is_object() ? root.find("entities") : root.end();
         if (entities == root.end() || !entities->is_array())
         {
@@ -613,6 +655,18 @@ namespace UwU_Engine
         return true;
     }
 
+    bool SceneSerializer::Read(const std::string& filePath, SceneAsset& scene, std::string& error)
+    {
+        UWU_PROFILE_ZONE("Read and parse scene");
+        std::ifstream file(filePath);
+        if (!file)
+        {
+            error = "cannot open scene file";
+            return false;
+        }
+        return ReadDocument(Json::parse(file), filePath, scene, error);
+    }
+
     const std::vector<ScriptComponent>& SceneSerializer::Scripts(const SceneAsset& scene)
     {
         return scene.document->scripts;
@@ -622,16 +676,68 @@ namespace UwU_Engine
     {
         SceneAsset scene;
         std::string error;
-        if (!Read(path.string(), scene, error)) throw std::runtime_error(error);
-        const auto& nodes = scene.document->entities;
-        if (nodes.size() != 1) throw std::runtime_error("prefab must contain exactly one entity");
-        const auto& node = nodes.front();
-        if (node.contains("hierarchy")) throw std::runtime_error("single-entity prefab cannot contain hierarchy links");
-        if (!node.contains("transform")) throw std::runtime_error("spawned prefab requires a transform");
-        ValidatePrefabNode(node);
+        if (!ReadDocument(ReadPrefabRoot(path), path.string(), scene, error)) throw std::runtime_error(error);
         if (!scene.document->scripts.empty()) script = scene.document->scripts.front();
         else script.reset();
         return scene;
+    }
+
+    void SceneSerializer::SavePrefab(const std::filesystem::path& path, const SceneAsset& initial, const SceneAsset& edited)
+    {
+        if (!initial.document || initial.document->entities.size() != 1
+            || !edited.document || edited.document->entities.size() != 1)
+            throw std::runtime_error("prefab must contain exactly one entity");
+        const auto& before = initial.document->entities.front();
+        const auto& after = edited.document->entities.front();
+        ValidatePrefabNode(after);
+
+        // Compare two ECS snapshots, but apply only edited properties to the source JSON.
+        // This preserves the source ID, omitted defaults, path spelling and numeric precision.
+        auto root = ReadPrefabRoot(path);
+        auto& node = root.at("entities").front();
+        for (const auto& [name, component] : before.items())
+            if (!after.contains(name)) node.erase(name);
+        for (const auto& [name, component] : after.items())
+        {
+            if (name == "id") continue;
+            const auto previous = before.find(name);
+            for (const auto& [key, value] : component.items())
+            {
+                if (previous != before.end() && previous->contains(key) && previous->at(key) == value)
+                    continue;
+                if (name == "meshRenderer" && key.ends_with("Path"))
+                {
+                    const std::filesystem::path asset = value.get<std::string>();
+                    if (asset.empty())
+                    {
+                        if (node.contains(name)) node.at(name).erase(key);
+                        continue;
+                    }
+                    const auto relative = asset.lexically_relative(std::filesystem::absolute(path).parent_path());
+                    node[name][key] = relative.empty() ? asset.generic_string() : relative.generic_string();
+                }
+                else node[name][key] = value;
+            }
+        }
+        ValidatePrefabNode(node);
+        if (node.contains("script")) ReadScript(node.at("script"));
+        const auto json = root.dump(2);
+        auto temp = path;
+        temp += std::format(".{}.tmp", std::chrono::steady_clock::now().time_since_epoch().count());
+        try
+        {
+            std::ofstream out(temp, std::ios::trunc);
+            out.exceptions(std::ios::failbit | std::ios::badbit);
+            out << json << '\n';
+            out.close();
+            std::filesystem::rename(temp, path);
+        }
+        catch (...)
+        {
+            std::error_code ignored;
+            std::filesystem::remove(temp, ignored);
+            throw;
+        }
     }
 
     void SceneSerializer::ApplyPrefab(World& world, EntityId reserved, const SceneAsset& prefab,

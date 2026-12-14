@@ -33,10 +33,11 @@
 #include <xutility>
 
 #include "Engine/Logger.h"
-//#include "Engine/Window.h"
 
 #ifdef UWU_PLATFORM_WINDOWS
-	#define NOMINMAX
+	#ifndef NOMINMAX
+		#define NOMINMAX
+	#endif
 	#include <Windows.h>
 
 	// DirectX headers (alphabetical)

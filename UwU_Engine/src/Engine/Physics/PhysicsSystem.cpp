@@ -6,6 +6,7 @@
 #include "Engine/Jobs/JobSystem.h"
 
 #include <bit>
+#include <utility>
 
 namespace UwU_Engine
 {
@@ -91,6 +92,18 @@ namespace UwU_Engine
         }
     }
 
+    void PhysicsSystem::ResetScene()
+    {
+        // The next World may reuse IDs. Keep gravity and registered listeners.
+        m_contacts.clear();
+        m_grounded.clear();
+        m_previousPairs.clear();
+        m_currentPairs.clear();
+        m_bodies.clear();
+        m_bodyIndices.clear();
+        m_objects.clear();
+    }
+
     void PhysicsSystem::FixedUpdate(World& world, float fixedDt)
     {
         FixedUpdate(world, fixedDt, nullptr);
@@ -101,6 +114,17 @@ namespace UwU_Engine
         UWU_PROFILE_ZONE("Physics step");
         if (fixedDt <= 0.0f)
             return;
+
+        world.ForEach<PlayerControllerComponent>([&](EntityId id, PlayerControllerComponent& controller)
+        {
+            const bool jump = std::exchange(controller.jumpRequested, false);
+            auto* body = world.GetComponent<RigidbodyComponent>(id);
+            if (!body || body->isStatic || !world.HasComponent<TransformComponent>(id)) return;
+
+            body->velocity.x = controller.moveInput.x * controller.moveSpeed;
+            body->velocity.z = controller.moveInput.z * controller.moveSpeed;
+            if (jump && IsGrounded(id)) body->velocity.y = controller.jumpSpeed;
+        });
 
         Integrate(world, fixedDt, jobs);
         CollectObjects(world, jobs);
@@ -138,8 +162,6 @@ namespace UwU_Engine
                 if (body.useGravity)
                     acceleration += m_gravity;
                 body.velocity += acceleration * dt;
-                if (!body.useGravity && std::abs(acceleration.y) <= 0.0001f)
-                    body.velocity.y = 0.0f;
                 if (body.linearDamping > 0.0f)
                     body.velocity *= std::clamp(1.0f - body.linearDamping * dt, 0.0f, 1.0f);
                 Translate(state.local, body.velocity * dt);
@@ -371,8 +393,6 @@ namespace UwU_Engine
         m_grounded.clear();
         for (auto& body : m_bodies)
         {
-            if (!body.motion.useGravity && body.motion.velocity.y < 0)
-                body.motion.velocity.y = 0;
             if (body.destinationTransform)
                 *body.destinationTransform = body.local;
             *body.destinationBody = body.motion;

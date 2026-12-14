@@ -31,8 +31,8 @@ build/
 /Sandbox/src/Assets/**/*.uwumesh
 /Sandbox/src/Assets/**/*.uwutex
 
-/codex/
-/AGENTS.md
+# /codex/
+# /AGENTS.md
 /Tools/
 /Docs/
 /Generate Cube Scenes.bat

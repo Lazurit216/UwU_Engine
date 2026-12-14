@@ -37,9 +37,6 @@ namespace UwU_Engine
         if (!transform || !camera)
             return;
 
-        camera->nearPlane = (std::min)(camera->nearPlane, 0.001f);
-        camera->farPlane = (std::max)(camera->farPlane, 1000.0f);
-
         const float zoom = (std::max)(camera->zoom, 0.01f);
         const float speedMultiplier = input->IsKeyDown(VK_SHIFT) ? 3.0f : 1.0f;
         const float moveStep = camera->moveSpeed * speedMultiplier * dt / zoom;

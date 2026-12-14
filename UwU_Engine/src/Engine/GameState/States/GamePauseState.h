@@ -8,7 +8,6 @@ namespace UwU_Engine
     {
     public:
         void OnEnter(const StateContext& ctx)  override;
-        void OnPause(const StateContext& ctx)  override;
         void OnExit(const StateContext& ctx)   override;
 
         bool OnEvent(const StateContext& ctx, Event& e)  override;
@@ -17,8 +16,6 @@ namespace UwU_Engine
 
         std::string Name() const override { return "GamePause"; }
 
-    private:
-        void OnKeyPressed(KeyPressedEvent& ke);
     private:
         bool m_shouldPop = false;
     };

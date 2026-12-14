@@ -18,6 +18,7 @@ namespace UwU_Engine
         void FixedUpdate(World& world, float fixedDt);
         void FixedUpdate(World& world, float fixedDt, JobSystem* jobs);
 
+        void ResetScene();
         void SetGravity(Vector3 gravity) { m_gravity = gravity; }
         void AddEventListener(PhysicsEventListener listener);
         void ClearEventListeners();

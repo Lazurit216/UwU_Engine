@@ -1,7 +1,4 @@
 #pragma once
-// Prototype gameplay state.
-// Logs deltatime each frame (satisfies the "deltatime logging" requirement).
-// In a real project this state would own the scene, camera, entities, etc.
 
 #include "Engine/GameState/IGameState.h"
 #include "Engine/ECS/CameraSystem.h"
@@ -22,11 +19,9 @@ namespace UwU_Engine
 
         explicit GameplayState(StateFactory pauseFactory = nullptr,
             std::wstring shaderPath = L"Assets\\Shaders\\Color.hlsl",
-            std::string scenePath = "Assets\\Scenes\\scene_test.json");
+            std::string scenePath = {});
 
         void OnEnter(const StateContext& ctx)  override;
-        void OnPause(const StateContext& ctx)  override;
-        void OnResume(const StateContext& ctx)  override;
         void OnExit(const StateContext& ctx)   override;
 
         bool OnEvent(const StateContext& ctx, Event& e)  override;
@@ -50,24 +45,16 @@ namespace UwU_Engine
         ScriptSystem& Scripts() { return m_scripts; }
         void SetScriptPlay(bool enabled);
         static std::filesystem::path ResolveAssetsRoot(const std::string& scenePath);
+        bool HasScene() const { return m_hasScene; }
         bool IsSceneLoading() const { return m_pendingScene != nullptr; }
         const std::string& GetScenePath() const { return m_scenePath; }
         std::optional<bool> ApplyPendingSceneLoad();
         void UpdateEditorCamera(const StateContext& ctx, float dt);
 
     private:
+        friend class EditorState;
+        bool ApplyScene(const SceneAsset& scene, bool restoreSnapshot = false);
         void OnKeyPressed(KeyPressedEvent& ke);
-        void BuildDemoScene();
-        void BindDemoSceneEntities();
-        EntityId FindEntityByTag(const std::string& name);
-        EntityId CreateTriangleEntity(const std::string& name,
-            const TransformComponent& transform, const Color4& color);
-        EntityId CreatePrimitiveEntity(const std::string& name,
-            PrimitiveType primitive, const TransformComponent& transform, const Color4& color);
-        EntityId CreateCameraEntity();
-        void UpdateDemoScene(const StateContext& ctx, float dt);
-        void ApplyControlledPhysicsInput(const StateContext& ctx, float fixedDt);
-        void BindInputActions(InputManager* input) const;
         void SetupPhysicsEventLogging();
     private:
         StateFactory                   m_pauseFactory;
@@ -84,31 +71,10 @@ namespace UwU_Engine
         SceneSerializer m_sceneSerializer;
         std::wstring m_shaderPath;
         std::string m_scenePath;
-        std::string m_sceneSavePath;
         std::shared_ptr<Resource<SceneAsset>> m_pendingScene;
         std::string m_sceneFallbackPath;
-        bool m_buildDemoOnLoadFailure = false;
+        bool m_hasScene = false;
         bool m_updateScenePath = false;
-
-        EntityId m_controlledEntity = kInvalidEntity;
-        EntityId m_controlledChildEntity = kInvalidEntity;
-        EntityId m_spinnerEntity = kInvalidEntity;
-        EntityId m_modelEntity = kInvalidEntity;
-        EntityId m_cameraEntity = kInvalidEntity;
-        EntityId m_platformEntity = kInvalidEntity;
-        EntityId m_sphereEntity = kInvalidEntity;
-        EntityId m_boxEntity = kInvalidEntity;
-
-        // Input speeds (could come from config)
-        float m_moveSpeed = 0.6f;
-        float m_scaleSpeed = 0.5f;
-        float m_rotateSpeed = 1.8f;
-
-        // Stats logging
-        float m_totalTime = 0.f;
-        int   m_frameCount = 0;
-        float m_logTimer = 0.f;
-        static constexpr float kLogInterval = 1.f;
     };
 
 }

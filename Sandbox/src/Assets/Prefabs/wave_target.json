@@ -21,7 +21,11 @@
         ]
       },
       "script": {
-        "module": "Scripts/wave_target.lua"
+        "module": "Scripts/wave_target.lua",
+        "fields": {
+          "speed": 0.75,
+          "arrival": 0.14
+        }
       }
     }
   ]

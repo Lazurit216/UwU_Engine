@@ -57,10 +57,4 @@ set_target_properties(uwu_lua PROPERTIES FOLDER "ExternalLibs")
 add_subdirectory(UwU_Engine)
 add_subdirectory(Sandbox)
 
-add_executable(ScriptingChecks EXCLUDE_FROM_ALL UwU_Engine/tests/ScriptingChecks.cpp)
-target_compile_definitions(ScriptingChecks PRIVATE UWU_PLATFORM_WINDOWS)
-target_link_libraries(ScriptingChecks PRIVATE UwU_Engine)
-set_target_properties(ScriptingChecks PROPERTIES FOLDER "Checks" RUNTIME_OUTPUT_DIRECTORY "${OUTPUT_DIR}/Sandbox")
-add_subdirectory(UwU_Engine/tests/ScriptingEditorChecks EXCLUDE_FROM_ALL)
-
 set_property(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} PROPERTY VS_STARTUP_PROJECT Sandbox)

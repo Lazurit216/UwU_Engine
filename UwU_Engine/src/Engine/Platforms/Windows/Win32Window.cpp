@@ -208,6 +208,8 @@ namespace UwU_Engine
 
         case WM_KEYDOWN:
         {
+            // Repeated WM_KEYDOWN messages must not retrigger toggle actions.
+            if (lParam & (1LL << 30)) return 0;
             KeyPressedEvent e(static_cast<int>(wParam));
             self->m_eventCallback(e);
             return 0;
