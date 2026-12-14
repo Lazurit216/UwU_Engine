@@ -7,12 +7,12 @@
     "primary": {
       "width": 1280,
       "height": 720,
-      "title": "UwU Engine - Primary",
-      "bgColor": [ 0.0, 0.0, 0.0 ]
+      "title": "UwU Engine",
+      "bgColor": [ 0.4, 0.3, 0.4]
     }
   },
   "sandbox": {
-    "scene": "Assets/Scenes/test_cubes_40_static.json",
+    "scene": "Assets/Scenes/pbr_studio.json",
     "startInPlay": false,
     "parallelPhysics": true
   }
