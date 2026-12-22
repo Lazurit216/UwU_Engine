@@ -3,6 +3,12 @@
 bin-int/
 Intermediates/
 build/
+CMakeCache.txt
+CMakeFiles/
+
+# Local RenderDoc runtime and captures
+/ExternalLibs/RenderDoc/renderdoc.dll
+*.rdc
 
 # Third-party runtime binaries required for clean builds
 !ExternalLibs/Assimp/bin/
@@ -14,6 +20,7 @@ build/
 # Visual Studio files and folder
 .vs/
 **.sln
+*.slnx
 **.vcxproj
 **.vcxproj.filters
 **.vcxproj.user

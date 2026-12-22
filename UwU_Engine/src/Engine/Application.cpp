@@ -176,14 +176,20 @@ namespace UwU_Engine
 		if (!ctx.active || ctx.minimized)              return;
 		if (!ctx.renderer || !ctx.renderer->IsReady()) return;
 
+		auto* primary = idx == 0 ? dynamic_cast<DX12Renderer*>(ctx.renderer.get()) : nullptr;
+		auto* window = ctx.window->GetNativeHandle();
+		if (primary) primary->capture.Begin(primary->GetDevice(), window);
 		ctx.renderer->BeginFrame();
 		if (!ctx.renderer->IsReady())
+		{
+			if (primary) primary->capture.End(primary->GetDevice(), window);
 			return;
+		}
 
 		DX12Renderer* imguiRenderer = nullptr;
 		if (idx == 0 && m_imguiLayer && m_imguiLayer->IsReady())
 		{
-			imguiRenderer = dynamic_cast<DX12Renderer*>(ctx.renderer.get());
+			imguiRenderer = primary;
 			if (imguiRenderer)
 			{
 				UWU_PROFILE_ZONE("ImGui begin frame");
@@ -209,6 +215,7 @@ namespace UwU_Engine
 		}
 
 		ctx.renderer->EndFrame();
+		if (primary) primary->capture.End(primary->GetDevice(), window);
 	}
 
 	void Application::OnEvent(Event& e, int idx)

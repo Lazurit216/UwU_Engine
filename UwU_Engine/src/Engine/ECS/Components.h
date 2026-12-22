@@ -1,11 +1,14 @@
 #pragma once
 
 #include "Engine/Core.h"
+#include "Engine/Audio/AudioSystem.h"
 #include "Engine/ECS/Entity.h"
 #include "Engine/Physics/PhysicsTypes.h"
 #include "Engine/Renderer/IDrawable.h"
 #include "Engine/Resources/Resource.h"
 #include "Engine/Resources/ResourceTypes.h"
+#include <algorithm>
+#include <cmath>
 
 namespace UwU_Engine
 {
@@ -24,6 +27,16 @@ namespace UwU_Engine
         float rotationZ = 0.0f;
     };
 
+    struct AudioSourceComponent : AudioPlayParams
+    {
+        bool autoPlay = true;
+    };
+
+    struct AudioListenerComponent
+    {
+        bool active = true;
+    };
+
     struct TagComponent
     {
         std::string name;
@@ -32,6 +45,8 @@ namespace UwU_Engine
     struct MeshRendererComponent
     {
         MeshData mesh;
+        // Keep the scene selection when an imported mesh replaces the live geometry.
+        PrimitiveType embeddedPrimitive = PrimitiveType::Triangle;
         MaterialDesc material;
         std::string meshResourcePath;
         std::string materialResourcePath;
@@ -50,6 +65,7 @@ namespace UwU_Engine
         bool shaderLoadFailedLogged = false;
         bool materialLoadFailedLogged = false;
         bool meshResourceApplied = false;
+        bool textureFromMesh = false;
         bool textureResourceApplied = false;
         bool shaderResourceApplied = false;
         bool materialResourceApplied = false;
@@ -57,6 +73,7 @@ namespace UwU_Engine
         MeshRendererComponent() = default;
         MeshRendererComponent(MeshData meshData, MaterialDesc materialDesc)
             : mesh(std::move(meshData))
+            , embeddedPrimitive(mesh.primitive)
             , material(std::move(materialDesc))
         {
         }
@@ -74,6 +91,7 @@ namespace UwU_Engine
                 drawable->Shutdown();
 
             mesh = std::move(other.mesh);
+            embeddedPrimitive = other.embeddedPrimitive;
             material = std::move(other.material);
             meshResourcePath = std::move(other.meshResourcePath);
             materialResourcePath = std::move(other.materialResourcePath);
@@ -91,6 +109,7 @@ namespace UwU_Engine
             shaderLoadFailedLogged = other.shaderLoadFailedLogged;
             materialLoadFailedLogged = other.materialLoadFailedLogged;
             meshResourceApplied = other.meshResourceApplied;
+            textureFromMesh = other.textureFromMesh;
             textureResourceApplied = other.textureResourceApplied;
             shaderResourceApplied = other.shaderResourceApplied;
             materialResourceApplied = other.materialResourceApplied;
@@ -116,6 +135,14 @@ namespace UwU_Engine
         std::vector<EntityId> children;
     };
 
+    struct DirectionalLightComponent
+    {
+        // World-space direction of the rays, independent of the entity transform.
+        Vector3 direction{ 0.45f, -0.85f, 0.35f };
+        Vector3 color{ 1.0f };
+        float intensity = 1.0f;
+    };
+
     struct CameraComponent
     {
         bool primary = true;
@@ -126,9 +153,11 @@ namespace UwU_Engine
         float fovYRadians = 1.04719755f;
         float nearPlane = 0.001f;
         float farPlane = 1000.0f;
-        float moveSpeed = 0.8f;
-        float zoomSpeed = 1.0f;
-        float rotateSpeed = 0.012f;
+
+        float EffectiveFovY() const
+        {
+            return 2.0f * std::atan(std::tan(fovYRadians * 0.5f) / (std::max)(zoom, 0.05f));
+        }
     };
 
     struct RigidbodyComponent

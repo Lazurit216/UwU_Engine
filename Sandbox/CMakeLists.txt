@@ -53,7 +53,9 @@ foreach(SOURCE_FILE ${SANDBOX_SOURCES})
     endif()
 endforeach()
 
-target_include_directories(Sandbox PRIVATE ${CMAKE_SOURCE_DIR}/UwU_Engine/src)
+target_include_directories(Sandbox PRIVATE
+    "${CMAKE_SOURCE_DIR}/UwU_Engine/src"
+    "${CMAKE_SOURCE_DIR}/ExternalLibs/nlohmann_json/include")
 target_link_libraries(Sandbox PRIVATE UwU_Engine)
 target_compile_definitions(Sandbox PRIVATE UWU_PLATFORM_WINDOWS)
 
@@ -66,9 +68,17 @@ add_custom_target(SandboxAssets
         "${OUTPUT_DIR}/Sandbox/Assets"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         "${CMAKE_CURRENT_SOURCE_DIR}/src/engine_config.json"
-        "${OUTPUT_DIR}/Sandbox/engine_config.json"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/controls_config.json"
+        "${OUTPUT_DIR}/Sandbox/"
     COMMENT "Updating Sandbox assets and configuration"
     VERBATIM
 )
 set_target_properties(SandboxAssets PROPERTIES FOLDER "Sandbox")
+set(RENDERDOC_DLL "${CMAKE_SOURCE_DIR}/ExternalLibs/RenderDoc/renderdoc.dll")
+if(EXISTS "${RENDERDOC_DLL}")
+    add_custom_command(TARGET SandboxAssets POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${RENDERDOC_DLL}" "${OUTPUT_DIR}/Sandbox/"
+        VERBATIM)
+endif()
 add_dependencies(Sandbox SandboxAssets)

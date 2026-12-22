@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Engine/GameState/IGameState.h"
+#include "Engine/ECS/CameraSystem.h"
 #include "Engine/GameState/States/GameplayState.h"
 
 struct ImVec2;
@@ -22,6 +23,7 @@ namespace UwU_Engine
         void Render(const StateContext& ctx) override;
         unsigned FrameRateLimit() const override { return m_simulationEnabled ? 0 : 60; }
         std::string Name() const override { return "Editor"; }
+        void SetCameraNavigation(CameraNavigation settings) { m_cameraSystem.navigation = settings; }
 
     private:
         void DrawEditorUi(const StateContext& ctx);
@@ -31,7 +33,7 @@ namespace UwU_Engine
         void TogglePlayMode();
         void DrawLoadSceneMenu();
         void DrawSceneWindow(const StateContext& ctx, World& world);
-        void DrawSelectedGizmo(const StateContext& ctx, World& world, const ImVec2& scenePos, const ImVec2& sceneSize);
+        void DrawSceneGizmos(const StateContext& ctx, World& world, const ImVec2& scenePos, const ImVec2& sceneSize);
         void DrawHierarchy(World& world);
         void DrawEntityNode(World& world, EntityId entity);
         void DrawInspector(World& world);
@@ -43,12 +45,12 @@ namespace UwU_Engine
         void DrawComponentButtons(World& world, EntityId entity, bool prefab);
         void DrawHierarchyComponent(World& world, EntityId entity, HierarchyComponent& hierarchy);
         void DrawMeshAssetPicker(MeshRendererComponent& mesh);
+        void DrawPrimitivePicker(MeshRendererComponent& mesh);
         void DrawMaterialAssetPicker(MeshRendererComponent& mesh);
         void AddDefaultMeshRenderer(World& world, EntityId entity);
         void DrawMaterialEditor(MeshRendererComponent& mesh);
         std::array<char, 96> m_instanceName{};
         std::string m_materialEditorError;
-        void SetMeshResourcePath(MeshRendererComponent& mesh, const std::filesystem::path& path);
         void SetMaterialResourcePath(MeshRendererComponent& mesh, const std::filesystem::path& path);
         void SetEntityParent(World& world, EntityId entity, EntityId parent);
         void RemoveHierarchyComponent(World& world, EntityId entity);
@@ -63,6 +65,12 @@ namespace UwU_Engine
         void DrawAssets();
         void DrawConsole();
         void DrawStatistics(World& world);
+        void DrawAudio(World& world);
+        bool m_showAudio = false;
+        bool m_captureWithUI = true;
+        std::array<char, 96> m_captureName{ "Sandbox" };
+        bool m_audioEcho = true;
+        bool m_audioCompressor = true;
         void DrawAssetDirectory(const std::filesystem::path& directory);
         void DrawAssetGrid();
         void HandleAssetItem(const std::filesystem::path& path);
@@ -102,6 +110,8 @@ namespace UwU_Engine
 
         bool m_startInPlay = false;
         bool m_simulationEnabled = false;
+        CameraControlSystem m_cameraSystem;
+        bool m_cameraDrag = false;
         bool m_dockLayoutBuilt = false;
         uint32_t m_sceneDockNodeId = 0;
         bool m_showTraceLogs = true;

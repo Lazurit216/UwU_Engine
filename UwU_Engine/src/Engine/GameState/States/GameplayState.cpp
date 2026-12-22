@@ -27,7 +27,9 @@ namespace UwU_Engine
     void GameplayState::OnEnter(const StateContext& ctx)
     {
         m_pendingPush.reset();
-        m_scripts.Initialize(ResolveAssetsRoot(m_scenePath), m_shaderPath);
+        const auto root = ResolveAssetsRoot(m_scenePath);
+        if (ctx.jobs) m_audio.Initialize(*ctx.jobs, root);
+        m_scripts.Initialize(root, m_shaderPath, &m_audio);
         SetupPhysicsEventLogging();
         m_physicsDebugRenderSystem.SetShaderPath(m_shaderPath);
         m_sceneFallbackPath.clear();
@@ -43,6 +45,7 @@ namespace UwU_Engine
         m_scriptPlay = false;
         m_hasScene = false;
         m_scripts.Shutdown();
+        m_audio.Shutdown();
         m_renderSystem.Shutdown(m_world);
         m_physicsDebugRenderSystem.Shutdown();
         m_physicsSystem.ClearEventListeners();
@@ -53,8 +56,16 @@ namespace UwU_Engine
     void GameplayState::SetScriptPlay(bool enabled)
     {
         m_scriptPlay = enabled;
-        if (enabled) m_scripts.BeginPlay(m_world);
-        else m_scripts.EndPlay();
+        if (enabled)
+        {
+            m_audio.BeginScene(m_world);
+            m_scripts.BeginPlay(m_world);
+        }
+        else
+        {
+            m_scripts.EndPlay();
+            m_audio.EndScene();
+        }
     }
 
     bool GameplayState::SaveSceneToFile(const std::string& scenePath)
@@ -71,7 +82,7 @@ namespace UwU_Engine
         m_updateScenePath = updateScenePath;
     }
 
-    std::optional<bool> GameplayState::ApplyPendingSceneLoad()
+    std::optional<bool> GameplayState::ApplyPendingSceneLoad(bool openInEditor)
     {
         if (!m_pendingScene || m_pendingScene->IsLoading())
             return std::nullopt;
@@ -89,7 +100,7 @@ namespace UwU_Engine
             return false;
         }
 
-        if (!ApplyScene(scene->GetData()))
+        if (!ApplyScene(scene->GetData(), false, openInEditor && m_updateScenePath))
             return false;
 
         if (m_updateScenePath)
@@ -99,7 +110,7 @@ namespace UwU_Engine
         return true;
     }
 
-    bool GameplayState::ApplyScene(const SceneAsset& scene, bool restoreSnapshot)
+    bool GameplayState::ApplyScene(const SceneAsset& scene, bool restoreSnapshot, bool openInEditor)
     {
         // Edit must remain reachable if a Lua reload changed a module during Play.
         if (!scene.document || (!restoreSnapshot && !m_scripts.ValidateScene(scene))) return false;
@@ -108,18 +119,15 @@ namespace UwU_Engine
             return false;
 
         m_scripts.EndPlay();
+        m_audio.EndScene();
         m_renderSystem.Shutdown(m_world);
         m_physicsDebugRenderSystem.Shutdown();
         m_physicsSystem.ResetScene();
         m_world = std::move(next);
         m_hasScene = true;
-        if (m_scriptPlay) m_scripts.BeginPlay(m_world);
+        if (openInEditor) m_scriptPlay = false;
+        if (m_scriptPlay) SetScriptPlay(true);
         return true;
-    }
-
-    void GameplayState::UpdateEditorCamera(const StateContext& ctx, float dt)
-    {
-        m_cameraSystem.Update(m_world, ctx.input, dt);
     }
 
     bool GameplayState::OnEvent(const StateContext& ctx, Event& e)
@@ -185,7 +193,7 @@ namespace UwU_Engine
         }
 
         if (!IsSceneLoading()) m_scripts.Update(m_world, ctx.input, dt, &m_physicsSystem);
-        UpdateEditorCamera(ctx, dt);
+        m_audio.Update(dt);
         return StateTransition::None();
     }
 

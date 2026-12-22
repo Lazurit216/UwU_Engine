@@ -40,6 +40,7 @@ namespace UwU_Engine
         HWND CreateWindowHandle(int width, int height, const std::wstring& title, bool fullscreen);
     private:
         HWND m_hwnd = nullptr;
+        bool m_middleDown = false;
         HINSTANCE m_hInstance = nullptr;
         std::wstring m_windowClassName; 
     };

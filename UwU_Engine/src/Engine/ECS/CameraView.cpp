@@ -33,6 +33,42 @@ namespace UwU_Engine
         }
     }
 
+    SceneLighting BuildSceneLighting(World& world, const CameraViewData& camera)
+    {
+        SceneLighting result;
+        if (camera.enabled)
+        {
+            const auto& t = camera.transform;
+            if (camera.camera.orthographic)
+            {
+                const Vector3 towardCamera = -CameraForward(t);
+                result.view = { towardCamera.x, towardCamera.y, towardCamera.z, 0 };
+            }
+            else
+                result.view = { t.x, t.y, t.z, 1 };
+        }
+
+        // World uses unordered storage. Keep the lowest entity IDs if the buffer fills.
+        std::array<EntityId, SceneLighting::MaxLights> ids{};
+        world.ForEach<DirectionalLightComponent>([&](EntityId id, const DirectionalLightComponent& light)
+        {
+            const auto end = ids.begin() + result.count;
+            const auto pos = std::lower_bound(ids.begin(), end, id);
+            if (pos == ids.end()) return;
+            const auto index = pos - ids.begin();
+            if (result.count < SceneLighting::MaxLights) ++result.count;
+            std::move_backward(pos, ids.begin() + result.count - 1, ids.begin() + result.count);
+            auto& lights = result.lights;
+            std::move_backward(lights.begin() + index, lights.begin() + result.count - 1, lights.begin() + result.count);
+            *pos = id;
+            const Vector3 direction = Normalize(-light.direction, Vector3{0.0f});
+            const Vector3 energy = light.color * (std::max)(0.0f, light.intensity);
+            lights[index].toLight = { direction.x, direction.y, direction.z, 0 };
+            lights[index].radiance = { energy.x, energy.y, energy.z, 0 };
+        });
+        return result;
+    }
+
     CameraViewData BuildCameraView(World& world, IRenderer* renderer)
     {
         CameraViewData view;
@@ -81,7 +117,7 @@ namespace UwU_Engine
 
                 const Matrix4 projectionMatrix = camera.orthographic
                     ? glm::orthoLH_ZO(-halfWidth, halfWidth, -halfHeight, halfHeight, nearPlane, farPlane)
-                    : glm::perspectiveLH_ZO(camera.fovYRadians, aspect, nearPlane, farPlane);
+                    : glm::perspectiveLH_ZO(camera.EffectiveFovY(), aspect, nearPlane, farPlane);
 
                 CopyMatrixToRowMajorArray(glm::transpose(projectionMatrix * viewMatrix), view.viewProjection);
             });

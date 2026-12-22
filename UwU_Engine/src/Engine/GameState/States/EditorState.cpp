@@ -1,10 +1,13 @@
 #include "uwupch.h"
 #include "EditorState.h"
 
+#include "Engine/ECS/RenderResourceBinder.h"
+#include "Engine/ECS/TransformHierarchy.h"
 #include "Engine/Events/KeyboardEvents.h"
 #include "Engine/Logger.h"
 #include "Engine/Profiling.h"
 #include "Engine/Renderer/MeshGeometry.h"
+#include "Engine/Renderer/DirectX12/DX12Renderer.h"
 
 #include <nlohmann/json.hpp>
 #include "imgui.h"
@@ -19,6 +22,30 @@ namespace UwU_Engine
 {
     namespace
     {
+        // Keep reset actions with the caption so the control gets the full row.
+        bool InspectorFieldHeader(const char* caption, const char* resetAction = nullptr)
+        {
+            const float available = ImGui::GetContentRegionAvail().x;
+            ImGui::TextWrapped("%s", caption);
+            bool reset = false;
+            if (resetAction)
+            {
+                const auto& style = ImGui::GetStyle();
+                const float buttonWidth = ImGui::CalcTextSize(resetAction).x + 2.0f * style.FramePadding.x;
+                if (ImGui::GetItemRectSize().x + style.ItemSpacing.x + buttonWidth <= available)
+                    ImGui::SameLine();
+                reset = ImGui::SmallButton(resetAction);
+            }
+            ImGui::SetNextItemWidth(-FLT_MIN);
+            return reset;
+        }
+
+        std::string InspectorField(const char* caption)
+        {
+            InspectorFieldHeader(caption);
+            return std::string("##") + caption;
+        }
+
         bool BlueButton(const char* label, ImVec2 size)
         {
             ImGui::PushStyleColor(ImGuiCol_Button, ImVec4{ 0.06f, 0.36f, 0.76f, 1.0f });
@@ -59,13 +86,70 @@ namespace UwU_Engine
             return Normalize(TransformDirection(rotation, Vector3{ 0.0f, 1.0f, 0.0f }));
         }
 
-        Matrix4 BuildTransformMatrix(const TransformComponent& transform)
+        void DrawLightGizmos(World& world, EntityId selected, const Matrix4& viewProjection,
+            ImVec2 renderPos, ImVec2 renderSize, ImVec2 scenePos, ImVec2 sceneSize)
         {
-            Matrix4 model{ 1.0f };
-            model = glm::translate(model, Vector3{ transform.x, transform.y, transform.z });
-            model *= RotationMatrix(transform.rotationX, transform.rotationY, transform.rotationZ);
-            model = glm::scale(model, Vector3{ transform.scaleX, transform.scaleY, transform.scaleZ });
-            return model;
+            auto* draw = ImGui::GetBackgroundDrawList();
+            const ImRect bounds(scenePos, { scenePos.x + sceneSize.x, scenePos.y + sceneSize.y });
+            draw->PushClipRect(bounds.Min, bounds.Max, true);
+            world.ForEach<DirectionalLightComponent, TransformComponent>(
+                [&](EntityId id, const DirectionalLightComponent& light, const TransformComponent& transform)
+            {
+                const auto position = BuildWorldTransformMatrix(world, id, transform)[3];
+                const Vector4 p = viewProjection * position;
+                if (p.w <= 0.0f || p.z < 0.0f || p.z > p.w) return;
+                const ImVec2 center{
+                    renderPos.x + (1.0f + p.x / p.w) * renderSize.x * 0.5f,
+                    renderPos.y + (1.0f - p.y / p.w) * renderSize.y * 0.5f };
+                if (!bounds.Contains(center)) return;
+
+                constexpr ImU32 shadow = IM_COL32(24, 19, 14, 225);
+                constexpr ImU32 gold = IM_COL32(255, 206, 82, 255);
+                const auto point = [&](float x, float y) { return ImVec2{center.x + x, center.y + y}; };
+                const auto line = [&](ImVec2 from, ImVec2 to, ImU32 color, float width) {
+                    draw->AddLine(from, to, shadow, width + 2.5f);
+                    draw->AddLine(from, to, color, width);
+                };
+                if (id == selected)
+                    draw->AddCircle(center, 16.0f, IM_COL32(255, 246, 188, 255), 32, 2.0f);
+                draw->AddCircleFilled(center, 7.5f, shadow);
+                draw->AddCircleFilled(center, 6.0f, gold);
+                for (int i = 0; i < 8; ++i)
+                {
+                    const float angle = i * 0.78539816f;
+                    const float x = std::cos(angle), y = std::sin(angle);
+                    line(point(x * 9, y * 9), point(x * 12, y * 12), gold, 2.0f);
+                }
+
+                if (LengthSquared(light.direction) <= 0.000001f) return;
+                // Project the tangent after perspective division. The arrow stays readable at any zoom.
+                const Vector4 d = viewProjection * Vector4{ Normalize(light.direction), 0.0f };
+                const float dx = (d.x - p.x / p.w * d.w) * renderSize.x;
+                const float dy = -(d.y - p.y / p.w * d.w) * renderSize.y;
+                const float length = std::hypot(dx, dy);
+                if (length < 0.001f)
+                {
+                    // Along the view axis: a dot points toward the viewer, a cross away.
+                    if (d.z < 0) draw->AddCircleFilled(center, 2.5f, shadow);
+                    else
+                    {
+                        draw->AddLine(point(-3,-3), point(3,3), shadow, 2);
+                        draw->AddLine(point(-3,3), point(3,-3), shadow, 2);
+                    }
+                    return;
+                }
+                const float x = dx / length, y = dy / length;
+                const auto ray = [&](float along, float side) {
+                    return point(x * along - y * side, y * along + x * side);
+                };
+                const auto color = ImGui::ColorConvertFloat4ToU32(
+                    { light.color.x, light.color.y, light.color.z, 1.0f });
+                const float tip = id == selected ? 96.0f : 76.0f;
+                line(ray(14, 0), ray(tip - 8, 0), color, id == selected ? 3.5f : 2.5f);
+                draw->AddTriangleFilled(ray(tip + 2, 0), ray(tip - 13, 8), ray(tip - 13, -8), shadow);
+                draw->AddTriangleFilled(ray(tip, 0), ray(tip - 11, 6), ray(tip - 11, -6), color);
+            });
+            draw->PopClipRect();
         }
 
         ImGuizmo::OPERATION ToGizmoOperation(int operation)
@@ -247,17 +331,26 @@ namespace UwU_Engine
         if (ImGui::GetCurrentContext())
         {
             const ImGuiIO& io = ImGui::GetIO();
-            if (e.GetType() == EventType::MouseWheel)
+            const bool middlePress = e.GetType() == EventType::MouseButtonPressed
+                && static_cast<MouseButtonPressedEvent&>(e).GetButton() == MouseButton::Middle;
+            if (e.GetType() == EventType::MouseButtonReleased
+                && static_cast<MouseButtonReleasedEvent&>(e).GetButton() == MouseButton::Middle)
+                m_cameraDrag = false;
+            if (middlePress || e.GetType() == EventType::MouseWheel)
             {
-                // WantCaptureMouse describes the last UI frame. Use the actual wheel position instead.
-                const auto& wheel = static_cast<const MouseWheelEvent&>(e);
+                // Use the event coordinates, not last frame's hovered window.
                 const auto origin = ImGui::GetMainViewport()->Pos;
-                const ImVec2 pos{ origin.x + wheel.GetX(), origin.y + wheel.GetY() };
+                const auto position = [origin](const auto& event) {
+                    return ImVec2{ origin.x + event.GetX(), origin.y + event.GetY() };
+                };
+                const auto pos = middlePress ? position(static_cast<const MouseButtonPressedEvent&>(e))
+                                             : position(static_cast<const MouseWheelEvent&>(e));
                 const auto* scene = ImGui::DockBuilderGetNode(m_sceneDockNodeId);
                 ImGuiWindow* hovered = nullptr;
                 ImGui::FindHoveredWindowEx(pos, true, &hovered, nullptr);
                 e.Handled = !scene || !scene->Rect().Contains(pos) || hovered != nullptr
-                    || ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup);
+                    || ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup) || ImGuizmo::IsUsing();
+                if (middlePress) m_cameraDrag = !e.Handled && !m_simulationEnabled;
                 return e.Handled;
             }
             if (m_gameplayState && !io.WantTextInput && e.GetType() == EventType::KeyReleased
@@ -298,6 +391,7 @@ namespace UwU_Engine
             return StateTransition::None();
 
         UpdateStatistics(dt);
+        m_gameplayState->Audio().PumpCompletions();
         // Pending entity IDs belong to the current world. A loaded scene can reuse them.
         ApplyPendingEditorOperations(m_gameplayState->GetWorld());
         ApplyPendingSceneLoad();
@@ -312,8 +406,10 @@ namespace UwU_Engine
         StateTransition transition = StateTransition::None();
         if (m_simulationEnabled && !m_gameplayState->IsSceneLoading())
             transition = m_gameplayState->Update(ctx, dt);
-        else
-            m_gameplayState->UpdateEditorCamera(ctx, dt);
+        else if (m_simulationEnabled)
+            m_gameplayState->Audio().Update(dt);
+        else if (!m_gameplayState->IsSceneLoading() && !ImGuizmo::IsUsing())
+            m_cameraSystem.Update(m_gameplayState->GetWorld(), ctx.input, m_cameraDrag);
 
         if (m_selectedEntity != kInvalidEntity && !m_gameplayState->GetWorld().IsAlive(m_selectedEntity))
             SelectFirstEntity(m_gameplayState->GetWorld());
@@ -346,6 +442,7 @@ namespace UwU_Engine
         DrawAssets();
         DrawConsole();
         DrawStatistics(world);
+        if (m_showAudio) DrawAudio(world);
     }
 
     void EditorState::DrawDockspace()
@@ -401,6 +498,25 @@ namespace UwU_Engine
             ImGui::EndMenu();
         }
 
+        ImGui::MenuItem("Audio", nullptr, &m_showAudio);
+        if (ImGui::BeginMenu("RenderDoc"))
+        {
+            auto* renderer = dynamic_cast<DX12Renderer*>(ctx.renderer);
+            const bool available = renderer && renderer->capture.Available();
+            if (available && renderer->capture.UsesLocalFiles())
+            {
+                ImGui::SetNextItemWidth(190.0f);
+                ImGui::InputText("Capture name", m_captureName.data(), m_captureName.size());
+            }
+            ImGui::Checkbox("Capture with interface", &m_captureWithUI);
+            if (ImGui::MenuItem("Capture next frame", nullptr, false, available && !renderer->capture.Busy()))
+                renderer->capture.Request(m_captureWithUI, m_captureName.data());
+            if (!available)
+                ImGui::TextDisabled("RenderDoc is unavailable. Check for renderdoc.dll next to Sandbox.exe.");
+            else if (!renderer->capture.LastPath().empty())
+                ImGui::TextUnformatted(renderer->capture.LastPath().c_str());
+            ImGui::EndMenu();
+        }
         ImGui::EndMainMenuBar();
 
         const float height = ImGui::GetFrameHeight() + 2.0f * ImGui::GetStyle().WindowPadding.y;
@@ -459,6 +575,7 @@ namespace UwU_Engine
 
     void EditorState::TogglePlayMode()
     {
+        m_cameraDrag = false;
         if (!m_gameplayState)
             return;
 
@@ -587,18 +704,12 @@ namespace UwU_Engine
             ImGui::End();
         }
 
-        if (!m_prefab) DrawSelectedGizmo(ctx, world, scenePos, sceneSize);
+        if (!m_prefab) DrawSceneGizmos(ctx, world, scenePos, sceneSize);
     }
 
-    void EditorState::DrawSelectedGizmo(const StateContext& ctx, World& world, const ImVec2& scenePos, const ImVec2& sceneSize)
+    void EditorState::DrawSceneGizmos(const StateContext& ctx, World& world, const ImVec2& scenePos, const ImVec2& sceneSize)
     {
         if (sceneSize.x <= 1.0f || sceneSize.y <= 1.0f)
-            return;
-        if (m_selectedEntity == kInvalidEntity || !world.IsAlive(m_selectedEntity))
-            return;
-
-        auto* selectedTransform = world.GetComponent<TransformComponent>(m_selectedEntity);
-        if (!selectedTransform)
             return;
 
         TransformComponent cameraTransform;
@@ -646,12 +757,18 @@ namespace UwU_Engine
                 (std::max)(camera.nearPlane, 0.001f),
                 (std::max)(camera.farPlane, camera.nearPlane + 1.0f))
             : glm::perspectiveLH_ZO(
-                camera.fovYRadians,
+                camera.EffectiveFovY(),
                 aspect,
                 (std::max)(camera.nearPlane, 0.001f),
                 (std::max)(camera.farPlane, camera.nearPlane + 1.0f));
 
-        Matrix4 model = BuildTransformMatrix(*selectedTransform);
+        if (!m_simulationEnabled)
+            DrawLightGizmos(world, m_selectedEntity, projection * view, renderPos, renderSize, scenePos, sceneSize);
+
+        if (m_selectedEntity == kInvalidEntity || !world.IsAlive(m_selectedEntity)) return;
+        auto* selectedTransform = world.GetComponent<TransformComponent>(m_selectedEntity);
+        if (!selectedTransform) return;
+        Matrix4 model = BuildLocalTransformMatrix(*selectedTransform);
 
         ImGuizmo::SetDrawlist(ImGui::GetForegroundDrawList());
         ImGuizmo::SetRect(renderPos.x, renderPos.y, renderSize.x, renderSize.y);
@@ -767,7 +884,7 @@ namespace UwU_Engine
         if (!ImGui::CollapsingHeader("Lua behavior", component ? ImGuiTreeNodeFlags_DefaultOpen : 0)) return;
 
         ImGui::BeginDisabled(readOnly);
-        if (ImGui::BeginCombo("Module", component ? component->module.c_str() : "<none>"))
+        if (ImGui::BeginCombo(InspectorField("Module").c_str(), component ? component->module.c_str() : "<none>"))
         {
             if (ImGui::Selectable("<none>", !component) && component)
             {
@@ -801,20 +918,23 @@ namespace UwU_Engine
                 if (saved->second.index() == value.index()) value = saved->second;
                 else ImGui::Text("Invalid saved type for %s", name.c_str());
             }
+            ImGui::PushID(name.c_str());
+            const bool reset = InspectorFieldHeader(name.c_str(), saved != script.fields.end() ? "Use Lua default" : nullptr);
+            if (reset) value = spec.initial;
             bool changed = false;
             if (auto* n = std::get_if<double>(&value))
             {
-                changed = ImGui::SliderScalar(name.c_str(), ImGuiDataType_Double, n, &*spec.minimum, &*spec.maximum,
+                changed = ImGui::SliderScalar("##value", ImGuiDataType_Double, n, &*spec.minimum, &*spec.maximum,
                     spec.integer ? "%.0f" : "%.2f", ImGuiSliderFlags_AlwaysClamp);
                 if (changed && spec.integer) *n = std::round(*n);
             }
-            else if (auto* b = std::get_if<bool>(&value)) changed = ImGui::Checkbox(name.c_str(), b);
+            else if (auto* b = std::get_if<bool>(&value)) changed = ImGui::Checkbox("##value", b);
             else
             {
                 auto& str = std::get<std::string>(value);
                 if (!spec.choices.empty())
                 {
-                    if (ImGui::BeginCombo(name.c_str(), str.c_str()))
+                    if (ImGui::BeginCombo("##value", str.c_str()))
                     {
                         for (const auto& option : spec.choices)
                             if (ImGui::Selectable(option.c_str(), option == str)) { str = option; changed = true; }
@@ -825,20 +945,13 @@ namespace UwU_Engine
                 {
                     std::vector<char> buffer(str.size() + 256);
                     std::copy(str.begin(), str.end(), buffer.begin());
-                    changed = ImGui::InputText(name.c_str(), buffer.data(), buffer.size());
+                    changed = ImGui::InputText("##value", buffer.data(), buffer.size());
                     if (changed) str = buffer.data();
                 }
             }
-            if (changed) script.fields[name] = std::move(value);
-            if (script.fields.contains(name))
-            {
-                ImGui::PushID(name.c_str());
-                if (ImGui::GetContentRegionAvail().x > ImGui::GetItemRectSize().x
-                    + ImGui::CalcTextSize("Use Lua default").x + 20.0f)
-                    ImGui::SameLine();
-                if (ImGui::SmallButton("Use Lua default")) script.fields.erase(name);
-                ImGui::PopID();
-            }
+            ImGui::PopID();
+            if (reset) script.fields.erase(name);
+            else if (changed) script.fields[name] = std::move(value);
         }
         ImGui::EndDisabled();
     }
@@ -976,7 +1089,7 @@ namespace UwU_Engine
             std::array<char, 128> buffer{};
             const size_t copyLength = (std::min)(buffer.size() - 1, tag->name.size());
             std::copy_n(tag->name.c_str(), copyLength, buffer.data());
-            if (ImGui::InputText("Name", buffer.data(), buffer.size()))
+            if (ImGui::InputText(InspectorField("Name").c_str(), buffer.data(), buffer.size()))
                 tag->name = buffer.data();
         }
         else if (ImGui::Button("Add Tag"))
@@ -985,9 +1098,11 @@ namespace UwU_Engine
         }
 
         ImGui::Separator();
-        DrawScriptInspector(world, entity, !prefab && m_simulationEnabled);
         if (auto* transform = world.GetComponent<TransformComponent>(entity))
             DrawTransform(*transform);
+        ImGui::PushID("LuaBehavior");
+        DrawScriptInspector(world, entity, !prefab && m_simulationEnabled);
+        ImGui::PopID();
 
         if (auto* mesh = world.GetComponent<MeshRendererComponent>(entity))
         {
@@ -995,14 +1110,17 @@ namespace UwU_Engine
             {
                 ImGui::Text("Vertices: %zu", mesh->mesh.vertices.size());
                 ImGui::Text("Indices: %zu", mesh->mesh.indices.size());
-                ImGui::Text("Mesh: %s", mesh->meshResourcePath.empty() ? "<embedded>" : mesh->meshResourcePath.c_str());
-                ImGui::Text("Material: %s", mesh->materialResourcePath.empty() ? "<embedded>" : mesh->materialResourcePath.c_str());
+                ImGui::TextWrapped("Mesh: %s", mesh->meshResourcePath.empty() ? "<embedded>" : mesh->meshResourcePath.c_str());
+                ImGui::TextWrapped("Material: %s", mesh->materialResourcePath.empty() ? "<embedded>" : mesh->materialResourcePath.c_str());
                 DrawMeshAssetPicker(*mesh);
+                ImGui::SameLine();
                 DrawMaterialAssetPicker(*mesh);
+                if (mesh->meshResourcePath.empty())
+                    DrawPrimitivePicker(*mesh);
                 // The material editor writes external assets immediately. Only edit local values in a draft.
                 if (!prefab) DrawMaterialEditor(*mesh);
                 else if (mesh->materialResourcePath.empty())
-                    ImGui::ColorEdit4("Base color", &mesh->material.baseColor.r);
+                    ImGui::ColorEdit4(InspectorField("Base color").c_str(), &mesh->material.baseColor.r);
                 if (ImGui::Button("Remove Mesh Renderer"))
                 {
                     if (prefab) world.RemoveComponent<MeshRendererComponent>(entity);
@@ -1011,15 +1129,80 @@ namespace UwU_Engine
             }
         }
 
+        if (auto* a = world.GetComponent<AudioSourceComponent>(entity);
+            a && ImGui::CollapsingHeader("Audio Source", ImGuiTreeNodeFlags_DefaultOpen))
+        {
+            ImGui::PushID("AudioSource");
+            if (ImGui::BeginCombo(InspectorField("Clip").c_str(), a->clip.empty() ? "Select clip" : a->clip.c_str()))
+            {
+                for (const auto& file : m_assetEntries)
+                {
+                    auto ext = file.extension().string();
+                    std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) { return char(std::tolower(c)); });
+                    if (ext != ".wav" && ext != ".flac" && ext != ".mp3") continue;
+                    const auto utf8 = file.lexically_relative(m_assetsRoot).generic_u8string();
+                    const std::string path(utf8.begin(), utf8.end());
+                    if (ImGui::Selectable(path.c_str(), path == a->clip)) a->clip = path;
+                }
+                ImGui::EndCombo();
+            }
+            int bus = int(a->bus);
+            if (ImGui::Combo(InspectorField("Bus").c_str(), &bus, "SFX\0Music\0")) a->bus = AudioBus(bus);
+            ImGui::SliderFloat(InspectorField("Volume").c_str(), &a->volume, 0, 1, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+            ImGui::SliderInt(InspectorField("Priority").c_str(), &a->priority, 0, 100, "%d", ImGuiSliderFlags_AlwaysClamp);
+            ImGui::Checkbox(InspectorField("3D").c_str(), &a->spatial);
+            if (a->spatial) ImGui::DragFloat(InspectorField("Radius").c_str(), &a->radius, 0.1f, 0.01f, 10000.f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+            ImGui::Checkbox(InspectorField("Auto play").c_str(), &a->autoPlay);
+            ImGui::Checkbox(InspectorField("Loop").c_str(), &a->loop);
+            ImGui::Checkbox(InspectorField("Stream").c_str(), &a->stream);
+            ImGui::Checkbox(InspectorField("Duck music").c_str(), &a->duck);
+            if (!prefab && m_simulationEnabled)
+            {
+                if (ImGui::Button("Restart")) m_gameplayState->Audio().Play(entity);
+                ImGui::SameLine();
+                if (ImGui::Button("Stop")) m_gameplayState->Audio().StopSource(entity);
+                ImGui::TextDisabled("Restart to apply source settings");
+            }
+            if (ImGui::Button("Remove Audio Source"))
+            {
+                if (!prefab) m_gameplayState->Audio().StopSource(entity);
+                world.RemoveComponent<AudioSourceComponent>(entity);
+            }
+            ImGui::PopID();
+        }
+        if (auto* listener = world.GetComponent<AudioListenerComponent>(entity);
+            listener && ImGui::CollapsingHeader("Audio Listener", ImGuiTreeNodeFlags_DefaultOpen))
+        {
+            ImGui::Checkbox(InspectorField("Active listener").c_str(), &listener->active);
+            if (ImGui::Button("Remove Audio Listener")) world.RemoveComponent<AudioListenerComponent>(entity);
+        }
+
+        if (auto* light = world.GetComponent<DirectionalLightComponent>(entity);
+            light && ImGui::CollapsingHeader("Directional Light", ImGuiTreeNodeFlags_DefaultOpen))
+        {
+            ImGui::PushID("DirectionalLight");
+            ImGui::DragFloat3(InspectorField("Direction (world)").c_str(), &light->direction.x, 0.01f);
+            if (LengthSquared(light->direction) <= 0.000001f)
+                ImGui::TextWrapped("A zero direction emits no light.");
+            ImGui::ColorEdit3(InspectorField("Color").c_str(), &light->color.x);
+            ImGui::DragFloat(InspectorField("Intensity").c_str(), &light->intensity,
+                0.01f, 0.0f, FLT_MAX, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+            if (world.ComponentCount<DirectionalLightComponent>() > SceneLighting::MaxLights)
+                ImGui::TextWrapped("Only the first %u directional lights by entity ID are used.", SceneLighting::MaxLights);
+            if (ImGui::Button("Remove Directional Light"))
+                world.RemoveComponent<DirectionalLightComponent>(entity);
+            ImGui::PopID();
+        }
+
         if (auto* camera = world.GetComponent<CameraComponent>(entity))
         {
             if (ImGui::CollapsingHeader("Camera", ImGuiTreeNodeFlags_DefaultOpen))
             {
-                ImGui::Checkbox("Primary", &camera->primary);
-                ImGui::Checkbox("Orthographic", &camera->orthographic);
-                ImGui::DragFloat("Zoom", &camera->zoom, 0.01f, 0.05f, 20.0f);
-                ImGui::DragFloat("Near", &camera->nearPlane, 0.01f, 0.001f, camera->farPlane);
-                ImGui::DragFloat("Far", &camera->farPlane, 1.0f, camera->nearPlane + 0.01f, 5000.0f);
+                ImGui::Checkbox(InspectorField("Primary").c_str(), &camera->primary);
+                ImGui::Checkbox(InspectorField("Orthographic").c_str(), &camera->orthographic);
+                ImGui::DragFloat(InspectorField("Zoom").c_str(), &camera->zoom, 0.01f, 0.05f, 20.0f);
+                ImGui::DragFloat(InspectorField("Near").c_str(), &camera->nearPlane, 0.01f, 0.001f, camera->farPlane);
+                ImGui::DragFloat(InspectorField("Far").c_str(), &camera->farPlane, 1.0f, camera->nearPlane + 0.01f, 5000.0f);
                 if (ImGui::Button("Remove Camera"))
                     world.RemoveComponent<CameraComponent>(entity);
             }
@@ -1029,10 +1212,10 @@ namespace UwU_Engine
         {
             if (ImGui::CollapsingHeader("Rigidbody", ImGuiTreeNodeFlags_DefaultOpen))
             {
-                ImGui::DragFloat3("Velocity", &body->velocity.x, 0.01f);
-                ImGui::DragFloat("Mass", &body->mass, 0.05f, 0.0f, 100.0f);
+                ImGui::DragFloat3(InspectorField("Velocity").c_str(), &body->velocity.x, 0.01f);
+                ImGui::DragFloat(InspectorField("Mass").c_str(), &body->mass, 0.05f, 0.0f, 100.0f);
                 bool useGravity = body->useGravity;
-                if (ImGui::Checkbox("Use Gravity", &useGravity))
+                if (ImGui::Checkbox(InspectorField("Use Gravity").c_str(), &useGravity))
                 {
                     body->useGravity = useGravity;
                     if (!body->useGravity)
@@ -1041,8 +1224,8 @@ namespace UwU_Engine
                         body->acceleration.y = 0.0f;
                     }
                 }
-                ImGui::Checkbox("Static", &body->isStatic);
-                ImGui::DragFloat("Damping", &body->linearDamping, 0.01f, 0.0f, 10.0f);
+                ImGui::Checkbox(InspectorField("Static").c_str(), &body->isStatic);
+                ImGui::DragFloat(InspectorField("Damping").c_str(), &body->linearDamping, 0.01f, 0.0f, 10.0f);
                 if (ImGui::Button("Remove Rigidbody"))
                     world.RemoveComponent<RigidbodyComponent>(entity);
             }
@@ -1054,14 +1237,14 @@ namespace UwU_Engine
             {
                 int type = static_cast<int>(collider->type);
                 const char* types[] = { "Box", "Sphere" };
-                if (ImGui::Combo("Type", &type, types, IM_ARRAYSIZE(types)))
+                if (ImGui::Combo(InspectorField("Type").c_str(), &type, types, IM_ARRAYSIZE(types)))
                     collider->type = static_cast<ColliderType>(type);
-                ImGui::DragFloat3("Half Extents", &collider->halfExtents.x, 0.01f, 0.01f, 100.0f);
-                ImGui::DragFloat("Radius", &collider->radius, 0.01f, 0.01f, 100.0f);
-                ImGui::DragFloat3("Offset", &collider->offset.x, 0.01f);
-                ImGui::Checkbox("Trigger", &collider->isTrigger);
-                ImGui::DragFloat("Bounciness", &collider->bounciness, 0.01f, 0.0f, 1.0f);
-                ImGui::DragFloat("Friction", &collider->friction, 0.01f, 0.0f, 1.0f);
+                ImGui::DragFloat3(InspectorField("Half Extents").c_str(), &collider->halfExtents.x, 0.01f, 0.01f, 100.0f);
+                ImGui::DragFloat(InspectorField("Radius").c_str(), &collider->radius, 0.01f, 0.01f, 100.0f);
+                ImGui::DragFloat3(InspectorField("Offset").c_str(), &collider->offset.x, 0.01f);
+                ImGui::Checkbox(InspectorField("Trigger").c_str(), &collider->isTrigger);
+                ImGui::DragFloat(InspectorField("Bounciness").c_str(), &collider->bounciness, 0.01f, 0.0f, 1.0f);
+                ImGui::DragFloat(InspectorField("Friction").c_str(), &collider->friction, 0.01f, 0.0f, 1.0f);
                 if (ImGui::Button("Remove Collider"))
                     world.RemoveComponent<ColliderComponent>(entity);
             }
@@ -1077,8 +1260,8 @@ namespace UwU_Engine
                     ImGui::TextWrapped("Movement requires a Transform and a dynamic Rigidbody.");
                 else if (!world.HasComponent<ColliderComponent>(entity))
                     ImGui::TextWrapped("Add a Collider to detect ground for jumping.");
-                ImGui::DragFloat("Move Speed", &controller->moveSpeed, 0.01f, 0.0f, 20.0f);
-                ImGui::DragFloat("Jump Speed", &controller->jumpSpeed, 0.01f, 0.0f, 30.0f);
+                ImGui::DragFloat(InspectorField("Move Speed").c_str(), &controller->moveSpeed, 0.01f, 0.0f, 20.0f);
+                ImGui::DragFloat(InspectorField("Jump Speed").c_str(), &controller->jumpSpeed, 0.01f, 0.0f, 30.0f);
                 if (ImGui::Button("Remove Player Controller"))
                     world.RemoveComponent<PlayerControllerComponent>(entity);
             }
@@ -1095,9 +1278,9 @@ namespace UwU_Engine
         if (!ImGui::CollapsingHeader("Transform", ImGuiTreeNodeFlags_DefaultOpen))
             return;
 
-        ImGui::DragFloat3("Position", &transform.x, 0.01f);
-        ImGui::DragFloat3("Scale", &transform.scaleX, 0.01f, 0.001f, 100.0f);
-        ImGui::DragFloat3("Rotation", &transform.rotationX, 0.01f);
+        ImGui::DragFloat3(InspectorField("Position").c_str(), &transform.x, 0.01f);
+        ImGui::DragFloat3(InspectorField("Scale").c_str(), &transform.scaleX, 0.01f, 0.001f, 100.0f);
+        ImGui::DragFloat3(InspectorField("Rotation").c_str(), &transform.rotationX, 0.01f);
     }
 
     void EditorState::DrawComponentButtons(World& world, EntityId entity, bool prefab)
@@ -1115,6 +1298,18 @@ namespace UwU_Engine
             const bool hasRigidbody = world.HasComponent<RigidbodyComponent>(entity);
             const bool hasCollider = world.HasComponent<ColliderComponent>(entity);
             const bool hasCamera = world.HasComponent<CameraComponent>(entity);
+            if (ImGui::MenuItem("Add Directional Light", nullptr, false, !world.HasComponent<DirectionalLightComponent>(entity)))
+                world.AddComponent<DirectionalLightComponent>(entity);
+            if (ImGui::MenuItem("Add Audio Source", nullptr, false, !world.HasComponent<AudioSourceComponent>(entity)))
+            {
+                EnsureTransform(world, entity);
+                world.AddComponent<AudioSourceComponent>(entity);
+            }
+            if (ImGui::MenuItem("Add Audio Listener", nullptr, false, !world.HasComponent<AudioListenerComponent>(entity)))
+            {
+                EnsureTransform(world, entity);
+                world.AddComponent<AudioListenerComponent>(entity);
+            }
             const bool hasController = world.HasComponent<PlayerControllerComponent>(entity);
             const bool hasHierarchy = world.HasComponent<HierarchyComponent>(entity);
 
@@ -1156,8 +1351,7 @@ namespace UwU_Engine
             return;
 
         const std::string parentName = EntityDisplayName(world, hierarchy.parent);
-        ImGui::Text("Parent: %s", parentName.c_str());
-        if (ImGui::BeginCombo("Set Parent", parentName.c_str()))
+        if (ImGui::BeginCombo(InspectorField("Parent").c_str(), parentName.c_str()))
         {
             if (ImGui::Selectable("<none>", hierarchy.parent == kInvalidEntity))
                 SetEntityParent(world, entity, kInvalidEntity);
@@ -1210,14 +1404,8 @@ namespace UwU_Engine
         if (!ImGui::BeginPopup("MeshAssetPicker"))
             return;
 
-        if (ImGui::Selectable("<embedded>", mesh.meshResourcePath.empty()))
-        {
-            mesh.meshResourcePath.clear();
-            mesh.meshResource.reset();
-            mesh.meshResourceApplied = false;
-            mesh.meshLoadFailedLogged = false;
-            mesh.InvalidateDrawable();
-        }
+        if (ImGui::Selectable("<embedded>", mesh.meshResourcePath.empty()) && !mesh.meshResourcePath.empty())
+            RenderResourceBinder::SetMeshSource(mesh, {});
 
         for (const auto& path : m_assetEntries)
         {
@@ -1227,14 +1415,31 @@ namespace UwU_Engine
             const std::string label = ToAssetLabel(m_assetsRoot, path);
             const std::string normalizedPath = path.lexically_normal().string();
             if (ImGui::Selectable(label.c_str(), mesh.meshResourcePath == normalizedPath))
-                SetMeshResourcePath(mesh, path);
+                RenderResourceBinder::SetMeshSource(mesh, normalizedPath);
         }
         ImGui::EndPopup();
     }
 
+    void EditorState::DrawPrimitivePicker(MeshRendererComponent& mesh)
+    {
+        if (!ImGui::BeginCombo(InspectorField("Primitive").c_str(), PrimitiveToString(mesh.embeddedPrimitive)))
+            return;
+
+        for (const auto& option : kEmbeddedPrimitives)
+        {
+            const bool selected = mesh.embeddedPrimitive == option.type;
+            if (ImGui::Selectable(option.name, selected) && !selected)
+            {
+                mesh.embeddedPrimitive = option.type;
+                RenderResourceBinder::SetMeshSource(mesh, {});
+            }
+            if (selected) ImGui::SetItemDefaultFocus();
+        }
+        ImGui::EndCombo();
+    }
+
     void EditorState::DrawMaterialAssetPicker(MeshRendererComponent& mesh)
     {
-        ImGui::SameLine();
         if (ImGui::Button("Select Material"))
             ImGui::OpenPopup("MaterialAssetPicker");
 
@@ -1271,7 +1476,7 @@ namespace UwU_Engine
         world.AddComponent<MeshRendererComponent>(
             entity,
             MeshRendererComponent{
-                MeshFactory::CreateBox(0.4f, 0.4f, 0.4f),
+                MeshFactory::CreatePrimitive(PrimitiveType::Box),
                 std::move(material)
             });
     }
@@ -1315,7 +1520,7 @@ namespace UwU_Engine
 
         try
         {
-            ImGui::InputText("Instance name", m_instanceName.data(), m_instanceName.size());
+            ImGui::InputText(InspectorField("Instance name").c_str(), m_instanceName.data(), m_instanceName.size());
             if (ImGui::Button("Create and assign material"))
             {
                 const fs::path name = fs::u8path(m_instanceName.data());
@@ -1340,7 +1545,7 @@ namespace UwU_Engine
             }
             if (file.empty())
             {
-                ImGui::ColorEdit4("Base color", &mesh.material.baseColor.r);
+                ImGui::ColorEdit4(InspectorField("Base color").c_str(), &mesh.material.baseColor.r);
             }
             else if (mesh.drawable && mesh.materialResourceApplied)
             {
@@ -1358,10 +1563,9 @@ namespace UwU_Engine
                     else if (auto it = mesh.material.parameters.find(field.name); it != mesh.material.parameters.end()
                         && it->second.size() == field.count)
                         std::copy(it->second.begin(), it->second.end(), values.begin());
-                    const bool changed = ImGui::InputScalarN(field.name.c_str(), ImGuiDataType_Float,
+                    const bool reset = InspectorFieldHeader(field.name.c_str(), "Inherit");
+                    const bool changed = ImGui::InputScalarN("##value", ImGuiDataType_Float,
                         values.data(), field.count, nullptr, nullptr, "%.3f", ImGuiInputTextFlags_EnterReturnsTrue);
-                    ImGui::SameLine();
-                    const bool reset = ImGui::SmallButton("Inherit");
                     ImGui::PopID();
                     if (reset || changed)
                     {
@@ -1380,7 +1584,7 @@ namespace UwU_Engine
                         break;
                     }
                 }
-                if (!layout.textureName.empty() && ImGui::BeginCombo(layout.textureName.c_str(),
+                if (!layout.textureName.empty() && ImGui::BeginCombo(InspectorField(layout.textureName.c_str()).c_str(),
                     mesh.material.texturePath.empty() ? "<white>" : mesh.material.texturePath.c_str()))
                 {
                     bool inherit = ImGui::Selectable("Inherit texture");
@@ -1402,21 +1606,13 @@ namespace UwU_Engine
         if (!m_materialEditorError.empty()) ImGui::TextWrapped("%s", m_materialEditorError.c_str());
     }
 
-    void EditorState::SetMeshResourcePath(MeshRendererComponent& mesh, const std::filesystem::path& path)
-    {
-        mesh.meshResourcePath = path.lexically_normal().string();
-        mesh.meshResource.reset();
-        mesh.meshResourceApplied = false;
-        mesh.meshLoadFailedLogged = false;
-        mesh.InvalidateDrawable();
-    }
-
     void EditorState::SetMaterialResourcePath(MeshRendererComponent& mesh, const std::filesystem::path& path)
     {
         mesh.materialResourcePath = path.lexically_normal().string();
         mesh.materialResource.reset();
         mesh.materialResourceApplied = false;
         mesh.materialLoadFailedLogged = false;
+        mesh.textureFromMesh = false;
         mesh.material.texturePath.clear();
         mesh.material.textureWidth = 0;
         mesh.material.textureHeight = 0;
@@ -1568,6 +1764,75 @@ namespace UwU_Engine
             if (m_selectedEntity == kInvalidEntity || !world.IsAlive(m_selectedEntity))
                 SelectFirstEntity(world);
         }
+    }
+
+    void EditorState::DrawAudio(World& world)
+    {
+        ImGui::SetNextWindowSize({410, 540}, ImGuiCond_FirstUseEver);
+        if (!ImGui::Begin("Audio", &m_showAudio)) { ImGui::End(); return; }
+        auto& audio = m_gameplayState->Audio();
+        const auto stats = audio.GetStats();
+        ImGui::Text("Voices %u / %u    Pending %u    Blocked %u", stats.active, AudioSystem::VoiceLimit,
+            stats.pending, stats.occluded);
+        ImGui::Text("Requests %u    Rejected %u    Stolen %u", stats.requests, stats.rejected, stats.stolen);
+        ImGui::Text("Streams %u    Jobs %u    PCM %.1f KiB", stats.streams, stats.jobs, stats.pcmBytes / 1024.0);
+        ImGui::Text("Buffered %.0f ms    Underruns %u", stats.bufferedMs, stats.underruns);
+        ImGui::Text("Max decode %.2f ms    Errors %u", stats.maxDecodeMs, stats.errors);
+        if (stats.deviceFailed) ImGui::TextWrapped("Audio unavailable. See Console, then retry Play.");
+        ImGui::SeparatorText("Mixer");
+        for (auto bus : { AudioBus::Music, AudioBus::SFX })
+        {
+            float gain = audio.BusVolume(bus);
+            if (ImGui::SliderFloat(bus == AudioBus::Music ? "Music" : "SFX", &gain, 0, 1, "%.2f", ImGuiSliderFlags_AlwaysClamp))
+                audio.SetBusVolume(bus, gain);
+        }
+        ImGui::Text("Music duck gain %.2f", stats.duckGain);
+        bool changed = ImGui::Checkbox("Echo", &m_audioEcho);
+        ImGui::SameLine();
+        changed |= ImGui::Checkbox("Compressor", &m_audioCompressor);
+        if (changed) audio.SetEffects(m_audioEcho, m_audioCompressor);
+        if (!m_simulationEnabled) ImGui::TextDisabled("Enter Play to control sources");
+        else
+        {
+            ImGui::SeparatorText("Scene");
+            for (auto id : world.GetEntities())
+            {
+                auto* source = world.GetComponent<AudioSourceComponent>(id);
+                auto* t = world.GetComponent<TransformComponent>(id);
+                auto* c = world.GetComponent<ColliderComponent>(id);
+                auto* body = world.GetComponent<RigidbodyComponent>(id);
+                const bool wall = c && !c->isTrigger && c->type == ColliderType::Box && (!body || body->isStatic);
+                const bool listener = world.HasComponent<AudioListenerComponent>(id);
+                if (!t || (!source && !listener && !wall)) continue;
+                ImGui::PushID(int(id));
+                const auto* tag = world.GetComponent<TagComponent>(id);
+                ImGui::Text("%s [%u]", tag ? tag->name.c_str() : "Entity", id);
+                if (listener || wall || (source && source->spatial))
+                    ImGui::SliderFloat("Position X", &t->x, -10, 10);
+                if (source)
+                {
+                    if (ImGui::SmallButton("Restart")) audio.Play(id);
+                    ImGui::SameLine();
+                    if (ImGui::SmallButton("Stop")) audio.StopSource(id);
+                    ImGui::SameLine();
+                    if (ImGui::SmallButton("Delete entity")) QueueDestroyEntity(id);
+                    if (!source->stream && !source->loop && source->bus == AudioBus::SFX)
+                    {
+                        if (ImGui::SmallButton("Stress: 64 + priority"))
+                        {
+                            AudioPlayParams p = *source;
+                            p.priority = 0;
+                            p.duck = false;
+                            p.volume = 0.008f;
+                            for (int i = 0; i < 64; ++i) audio.PlayOneShot(p, {t->x, t->y, t->z});
+                            audio.Play(id);
+                        }
+                    }
+                }
+                ImGui::PopID();
+            }
+        }
+        ImGui::End();
     }
 
     void EditorState::UpdateStatistics(float dt)
@@ -1898,13 +2163,15 @@ namespace UwU_Engine
         if (!m_gameplayState)
             return;
 
-        if (m_simulationEnabled) TogglePlayMode();
+        // Keep Play and its snapshot until the replacement world has been validated.
         m_gameplayState->RequestSceneLoad(path.lexically_normal().string());
     }
 
     void EditorState::ApplyPendingSceneLoad()
     {
-        const auto applied = m_gameplayState->ApplyPendingSceneLoad();
+        const auto applied = m_gameplayState->ApplyPendingSceneLoad(true);
+        if (applied.value_or(false) && !m_gameplayState->m_scriptPlay)
+            m_simulationEnabled = false;
         if (!m_simulationEnabled && m_playSnapshot.document)
         {
             if (!applied.value_or(false) && m_gameplayState->ApplyScene(m_playSnapshot, true))

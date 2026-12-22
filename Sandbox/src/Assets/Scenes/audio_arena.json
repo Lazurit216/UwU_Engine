@@ -1,0 +1,152 @@
+{
+  "version": 1,
+  "entities": [
+    {
+      "id": 1,
+      "tag": {
+        "name": "Beacon"
+      },
+      "transform": {
+        "scaleX": 0.52,
+        "scaleY": 0.52,
+        "scaleZ": 0.52
+      },
+      "meshRenderer": {
+        "primitive": "Sphere",
+        "color": [
+          0.12,
+          0.83,
+          1,
+          1
+        ]
+      },
+      "script": {
+        "module": "Scripts/audio_arena.lua",
+        "fields": {
+          "beacon_hp": 9,
+          "waves": 4
+        }
+      }
+    },
+    {
+      "id": 2,
+      "tag": {
+        "name": "Main camera"
+      },
+      "transform": {
+        "z": -12
+      },
+      "camera": {
+        "orthographic": true,
+        "viewHalfWidth": 10,
+        "viewHalfHeight": 7.5,
+        "zoom": 1
+      },
+      "audioListener": {
+        "active": true
+      }
+    },
+    {
+      "id": 3,
+      "tag": {
+        "name": "Orbit - Music"
+      },
+      "transform": {},
+      "audioSource": {
+        "clip": "Audio/orbit.wav",
+        "bus": "Music",
+        "volume": 0.75,
+        "priority": 100,
+        "stream": true,
+        "loop": true,
+        "spatial": false
+      }
+    },
+    {
+      "id": 4,
+      "tag": {
+        "name": "Emitter"
+      },
+      "transform": {
+        "x": 4,
+        "y": 2.5,
+        "z": -4,
+        "scaleX": 0.35,
+        "scaleY": 0.35,
+        "scaleZ": 0.35
+      },
+      "meshRenderer": {
+        "primitive": "Sphere",
+        "color": [
+          0.92,
+          0.59,
+          0.14,
+          1
+        ]
+      },
+      "audioSource": {
+        "clip": "Audio/hum.wav",
+        "priority": 45,
+        "loop": true,
+        "volume": 0.48,
+        "radius": 22
+      }
+    },
+    {
+      "id": 5,
+      "tag": {
+        "name": "Wall"
+      },
+      "transform": {
+        "x": -5,
+        "y": 1.25,
+        "z": -8,
+        "scaleX": 1.8,
+        "scaleY": 2,
+        "scaleZ": 0.3
+      },
+      "meshRenderer": {
+        "primitive": "Cube",
+        "color": [
+          0.24,
+          0.36,
+          0.56,
+          1
+        ]
+      },
+      "collider": {
+        "type": "Box",
+        "halfExtents": [
+          0.5,
+          0.5,
+          0.5
+        ]
+      }
+    },
+    {
+      "id": 6,
+      "tag": {
+        "name": "Damage - priority"
+      },
+      "transform": {},
+      "audioSource": {
+        "clip": "Audio/damage.wav",
+        "autoPlay": false,
+        "priority": 100,
+        "duck": true
+      }
+    },
+    {
+      "id": 7,
+      "tag": {
+        "name": "Pulse"
+      },
+      "transform": {},
+      "audioSource": {
+        "clip": "Audio/pulse.wav",
+        "autoPlay": false,
+        "priority": 80
+      }
+    }
+  ]
+}

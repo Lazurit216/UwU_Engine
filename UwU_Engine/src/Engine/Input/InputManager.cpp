@@ -38,6 +38,11 @@ namespace UwU_Engine
             int idx = static_cast<int>(me.GetButton());
             if (idx >= 0 && idx < 3) m_mouseDown[idx] = true;
             m_mouseX = me.GetX(); m_mouseY = me.GetY();
+            if (me.GetButton() == MouseButton::Middle)
+            {
+                m_prevMouseX = m_mouseX;
+                m_prevMouseY = m_mouseY;
+            }
             break;
         }
         case EventType::MouseButtonReleased:

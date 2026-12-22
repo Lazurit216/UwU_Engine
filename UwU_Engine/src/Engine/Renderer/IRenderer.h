@@ -13,6 +13,23 @@
 namespace UwU_Engine
 {
 
+    // Matches the b2 constant buffer in Lighting.hlsli.
+    struct SceneLighting
+    {
+        static constexpr uint32_t MaxLights = 8;
+        struct Light
+        {
+            std::array<float, 4> toLight{};
+            std::array<float, 4> radiance{};
+        };
+        // Orthographic: direction towards camera (w=0). Perspective: eye position (w=1).
+        std::array<float, 4> view{ 0, 0, -1, 0 };
+        uint32_t count = 0;
+        uint32_t padding[3]{};
+        std::array<Light, MaxLights> lights{};
+    };
+    static_assert(sizeof(SceneLighting) == 32 + 32 * SceneLighting::MaxLights);
+
     struct RendererConfig
     {
         uint32_t    backBufferCount = 2;  
@@ -38,6 +55,7 @@ namespace UwU_Engine
 
         //Per-frame
         virtual void BeginFrame() = 0;
+        virtual void SetSceneLighting(const SceneLighting& lighting) = 0;
         virtual void EndFrame() = 0;
 
         //Utility

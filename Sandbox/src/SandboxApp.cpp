@@ -1,5 +1,6 @@
 #include "uwupch.h"
 #include "UwU.h"
+#include "Controls.h"
 #include "Engine/Config.h"
 #include "Engine/Renderer/DirectX12/DX12Renderer.h"
 #include "Engine/GameState/States/LoadingState.h"
@@ -40,7 +41,11 @@ protected:
         if (IsDebuggerPresent() && fs::is_regular_file("engine_config.json"))
             base = fs::current_path();
         const auto shaderPath = (base / "Assets/Shaders/Color.hlsl").wstring();
-        m_cfg.Load((base / "engine_config.json").string());
+        const auto configPath = base / "engine_config.json";
+        if (!m_cfg.Load(configPath.string())) return false;
+        WindowContext c0;
+        const auto controls = configPath.parent_path() / m_cfg.GetString("sandbox.controls", "controls_config.json");
+        if (!SandboxControls::Load(c0.input, controls)) return false;
         const auto scenePath = (base / m_cfg.GetString("sandbox.scene", "Assets\\Scenes\\test_cubes_40_static.json")).string();
 
         Window* win0 = m_windowManager.Create(
@@ -50,6 +55,7 @@ protected:
         if (!win0) return false;
 
         auto r0 = std::make_unique<DX12Renderer>();
+        r0->capture.Initialize(fs::path(executable).parent_path());
         RendererConfig rendererConfig;
         rendererConfig.vsync = m_cfg.GetBool("engine.vsync", rendererConfig.vsync);
         if (!r0->Init(win0->GetNativeHandle(), win0->GetWidth(), win0->GetHeight(), rendererConfig))
@@ -58,14 +64,6 @@ protected:
         auto bg0 = m_cfg.GetColor3("windows.primary.bgColor", { 0.0f, 0.0f, 0.0f });
         r0->SetClearColor(bg0[0], bg0[1], bg0[2]);
 
-        WindowContext c0;
-        c0.input.BindAction("PlayerMoveLeft", { VK_LEFT });
-        c0.input.BindAction("PlayerMoveRight", { VK_RIGHT });
-        c0.input.BindAction("PlayerMoveForward", { VK_UP });
-        c0.input.BindAction("PlayerMoveBackward", { VK_DOWN });
-        c0.input.BindAction("PlayerJump", { VK_SPACE });
-        c0.input.BindAction("Pulse", { VK_SPACE });
-        c0.input.BindAction("PushSphere", { 'F' });
         c0.window = win0;
         c0.renderer = std::move(r0);
         RegisterContext(std::move(c0));
@@ -82,9 +80,16 @@ protected:
                 return gameplay;
             };
         const bool startInPlay = m_cfg.GetBool("sandbox.startInPlay", false);
-        auto makeEditor = [makeGameplay, scenePath, startInPlay]() -> std::shared_ptr<IGameState>
+        const CameraNavigation navigation{
+            m_cfg.GetFloat("editorCamera.orbitSpeed", 0.006f),
+            m_cfg.GetFloat("editorCamera.panSpeed", 0.005f),
+            m_cfg.GetFloat("editorCamera.zoomSpeed", 0.12f)
+        };
+        auto makeEditor = [makeGameplay, scenePath, startInPlay, navigation]() -> std::shared_ptr<IGameState>
             {
-                return std::make_shared<EditorState>(makeGameplay(), scenePath, startInPlay);
+                auto editor = std::make_shared<EditorState>(makeGameplay(), scenePath, startInPlay);
+                editor->SetCameraNavigation(navigation);
+                return editor;
             };
 
         LoadingState::ScenePreloadDesc preloadDesc;

@@ -3,6 +3,11 @@
     "vsync": true,
     "spatialCulling": false
   },
+  "editorCamera": {
+    "orbitSpeed": 0.006,
+    "panSpeed": 0.005,
+    "zoomSpeed": 0.12
+  },
   "windows": {
     "primary": {
       "width": 1280,
@@ -12,6 +17,7 @@
     }
   },
   "sandbox": {
+    "controls": "controls_config.json",
     "scene": "Assets/Scenes/pbr_studio.json",
     "startInPlay": false,
     "parallelPhysics": true

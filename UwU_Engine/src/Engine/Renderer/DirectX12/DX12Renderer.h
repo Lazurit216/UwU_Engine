@@ -3,6 +3,7 @@
 #include "Engine/Renderer/IRenderer.h"
 #include "Engine/Renderer/DirectX12/DX12GeometryCache.h"
 #include "Engine/Renderer/DirectX12/DX12TextureCache.h"
+#include "RenderDocCapture.h"
 #include "Engine/Core.h"
 
 #include <map>
@@ -23,6 +24,7 @@ namespace UwU_Engine
     {
     public:
         DX12Renderer() = default;
+        RenderDocCapture capture;
         ~DX12Renderer() override { Shutdown(); }
 
         // IRenderer interface
@@ -36,6 +38,7 @@ namespace UwU_Engine
         void OnResize(uint32_t width, uint32_t height) override;
 
         void BeginFrame() override;
+        void SetSceneLighting(const SceneLighting& lighting) override;
         void EndFrame()   override;
 
         uint32_t GetWidth()  const override { return m_width; }
@@ -131,6 +134,9 @@ namespace UwU_Engine
         uint32_t                            m_backBufferIndex = 0;
         bool                                m_recordingFrame = false;
         ComPtr<ID3D12RootSignature> m_rootSignature;
+        static constexpr UINT LightBufferStride = (sizeof(SceneLighting) + 255u) & ~255u;
+        ComPtr<ID3D12Resource> m_lightBuffer;
+        void* m_mappedLighting = nullptr;
         using PipelineKey = std::tuple<std::string, std::string, std::string, std::string,
             std::string, D3D12_PRIMITIVE_TOPOLOGY_TYPE, bool, bool, bool, std::wstring, std::filesystem::file_time_type>;
         std::map<PipelineKey, std::shared_ptr<const DX12MaterialPipeline>, std::less<>> m_pipelines;

@@ -18,14 +18,14 @@ namespace UwU_Engine
         }
     }
 
-    void CameraControlSystem::Update(World& world, float dt)
+    void CameraControlSystem::Update(World& world, float)
     {
-        Update(world, nullptr, dt);
+        Update(world, nullptr, false);
     }
 
-    void CameraControlSystem::Update(World& world, InputManager* input, float dt)
+    void CameraControlSystem::Update(World& world, InputManager* input, bool dragging)
     {
-        if (!input)
+        if (!input || (!dragging && input->GetMouseWheelDelta() == 0.0f))
             return;
 
         EntityId cameraEntity = FindPrimaryCamera(world);
@@ -37,48 +37,34 @@ namespace UwU_Engine
         if (!transform || !camera)
             return;
 
-        const float zoom = (std::max)(camera->zoom, 0.01f);
-        const float speedMultiplier = input->IsKeyDown(VK_SHIFT) ? 3.0f : 1.0f;
-        const float moveStep = camera->moveSpeed * speedMultiplier * dt / zoom;
+        const float wheelDelta = input->GetMouseWheelDelta();
+        if (wheelDelta != 0.0f)
+            camera->zoom = std::clamp(camera->zoom * std::exp(wheelDelta * navigation.zoomSpeed), 0.05f, 20.0f);
 
-        if (input->IsMouseDown(MouseButton::Right))
+        if (!dragging || !input->IsMouseDown(MouseButton::Middle)) return;
+        const float dx = input->GetMouseDeltaX();
+        const float dy = input->GetMouseDeltaY();
+        if (dx == 0 && dy == 0) return;
+
+        Vector3 offset;
+        if (input->IsKeyDown(VK_SHIFT))
         {
-            transform->rotationY += input->GetMouseDeltaX() * camera->rotateSpeed;
-            transform->rotationX += input->GetMouseDeltaY() * camera->rotateSpeed;
-            transform->rotationX = std::clamp(transform->rotationX, -1.45f, 1.45f);
-        }
-
-        const Vector3 right = TransformDirection(*transform, Vector3{ 1.0f, 0.0f, 0.0f });
-        const Vector3 up = TransformDirection(*transform, Vector3{ 0.0f, 1.0f, 0.0f });
-        const Vector3 forward = TransformDirection(*transform, Vector3{ 0.0f, 0.0f, 1.0f });
-        Vector3 move{ 0.0f, 0.0f, 0.0f };
-
-        if (input->IsKeyDown('A')) move -= right;
-        if (input->IsKeyDown('D')) move += right;
-        if (camera->orthographic)
-        {
-            if (input->IsKeyDown('W')) move += up;
-            if (input->IsKeyDown('S')) move -= up;
+            const auto right = TransformDirection(*transform, { 1, 0, 0 });
+            const auto up = TransformDirection(*transform, { 0, 1, 0 });
+            offset = (up * dy - right * dx) * (navigation.panSpeed / (std::max)(camera->zoom, 0.05f));
         }
         else
         {
-            if (input->IsKeyDown('W')) move += forward;
-            if (input->IsKeyDown('S')) move -= forward;
+            // Hold the point on the optical axis fixed while rotating around it.
+            constexpr float orbitRadius = 6.0f;
+            const auto before = TransformDirection(*transform, { 0, 0, 1 });
+            transform->rotationY += dx * navigation.orbitSpeed;
+            transform->rotationX = std::clamp(transform->rotationX + dy * navigation.orbitSpeed, -1.55f, 1.55f);
+            offset = (before - TransformDirection(*transform, { 0, 0, 1 })) * orbitRadius;
         }
-
-        if (LengthSquared(move) > 0.0001f)
-        {
-            move = Normalize(move) * moveStep;
-            transform->x += move.x;
-            transform->y += move.y;
-            transform->z += move.z;
-        }
-
-        const float wheelDelta = input->GetMouseWheelDelta();
-        if (wheelDelta != 0.0f)
-            camera->zoom += wheelDelta * camera->zoomSpeed * 0.12f;
-
-        camera->zoom = std::clamp(camera->zoom, 0.25f, 4.0f);
+        transform->x += offset.x;
+        transform->y += offset.y;
+        transform->z += offset.z;
     }
 
     EntityId CameraControlSystem::FindPrimaryCamera(World& world) const

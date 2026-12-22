@@ -29,6 +29,7 @@ namespace UwU_Engine
 
             UWU_PROFILE_ZONE("Scene mesh render");
             const CameraViewData camera = FindActiveCamera(world, renderer);
+            renderer->SetSceneLighting(BuildSceneLighting(world, camera));
             const bool useSpatialCulling = m_spatialCullingEnabled
                 && camera.enabled
                 && camera.camera.orthographic

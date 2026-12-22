@@ -201,6 +201,7 @@ namespace UwU_Engine
             return;
 
         ImGui::Render();
+        if (renderer.capture.HideUI()) return;
 
         ID3D12DescriptorHeap* heaps[] = { m_data->srvHeap.Get() };
         renderer.GetCommandList()->SetDescriptorHeaps(1, heaps);

@@ -251,10 +251,29 @@ namespace UwU_Engine
             self->m_eventCallback(e); return 0;
         }
 
+        case WM_MBUTTONDOWN:
+        {
+            SetCapture(hwnd);
+            self->m_middleDown = true;
+            MouseButtonPressedEvent e(MouseButton::Middle,
+                static_cast<short>(LOWORD(lParam)), static_cast<short>(HIWORD(lParam)));
+            self->m_eventCallback(e); return 0;
+        }
+        case WM_MBUTTONUP:
+        case WM_CAPTURECHANGED:
+        {
+            if (!self->m_middleDown) break;
+            self->m_middleDown = false;
+            if (msg == WM_MBUTTONUP && GetCapture() == hwnd && !(wParam & (MK_LBUTTON | MK_RBUTTON)))
+                ReleaseCapture();
+            MouseButtonReleasedEvent e(MouseButton::Middle,
+                static_cast<short>(LOWORD(lParam)), static_cast<short>(HIWORD(lParam)));
+            self->m_eventCallback(e); return 0;
+        }
         case WM_MOUSEMOVE:
         {
-            MouseMovedEvent e(static_cast<float>(LOWORD(lParam)),
-                static_cast<float>(HIWORD(lParam)));
+            MouseMovedEvent e(static_cast<short>(LOWORD(lParam)),
+                static_cast<short>(HIWORD(lParam)));
             self->m_eventCallback(e); return 0;
         }
 

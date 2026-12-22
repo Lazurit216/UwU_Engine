@@ -52,9 +52,19 @@ namespace UwU_Engine
     {
         switch (primitive)
         {
+        case PrimitiveType::Line:
+            return CreateLineList({
+                MakeVertex(-0.5f, 0, 0, 0, 0, -1, 0, 0, color),
+                MakeVertex( 0.5f, 0, 0, 0, 0, -1, 1, 0, color)
+            }, { 0, 1 });
         case PrimitiveType::Triangle: return CreateTriangle(1.0f, color);
         case PrimitiveType::Quad:     return CreateQuad(1.0f, 1.0f, color);
         case PrimitiveType::Cube:
+        {
+            MeshData cube = CreateBox(1.0f, 1.0f, 1.0f, color);
+            cube.primitive = PrimitiveType::Cube;
+            return cube;
+        }
         case PrimitiveType::Box:      return CreateBox(1.0f, 1.0f, 1.0f, color);
         case PrimitiveType::Sphere:   return CreateSphere(0.5f, 24, 16, color);
         case PrimitiveType::Plane:    return CreatePlane(1.0f, 1.0f, color);
@@ -74,9 +84,9 @@ namespace UwU_Engine
         MeshData mesh;
         mesh.primitive = PrimitiveType::Triangle;
         mesh.vertices = {
-            MakeVertex(0.0f, topY, 0.0f, 0.0f, 0.0f, 1.0f, 0.5f, 0.0f, color),
-            MakeVertex(halfSide, bottomY, 0.0f, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f, color),
-            MakeVertex(-halfSide, bottomY, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 1.0f, color),
+            MakeVertex(0.0f, topY, 0.0f, 0.0f, 0.0f, -1.0f, 0.5f, 0.0f, color),
+            MakeVertex(halfSide, bottomY, 0.0f, 0.0f, 0.0f, -1.0f, 1.0f, 1.0f, color),
+            MakeVertex(-halfSide, bottomY, 0.0f, 0.0f, 0.0f, -1.0f, 0.0f, 1.0f, color),
         };
         mesh.indices = { 0, 1, 2 };
         return mesh;
@@ -90,10 +100,10 @@ namespace UwU_Engine
         MeshData mesh;
         mesh.primitive = PrimitiveType::Quad;
         mesh.vertices = {
-            MakeVertex(-hx, -hy, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 1.0f, color),
-            MakeVertex(-hx,  hy, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, color),
-            MakeVertex( hx,  hy, 0.0f, 0.0f, 0.0f, 1.0f, 1.0f, 0.0f, color),
-            MakeVertex( hx, -hy, 0.0f, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f, color),
+            MakeVertex(-hx, -hy, 0.0f, 0.0f, 0.0f, -1.0f, 0.0f, 1.0f, color),
+            MakeVertex(-hx,  hy, 0.0f, 0.0f, 0.0f, -1.0f, 0.0f, 0.0f, color),
+            MakeVertex( hx,  hy, 0.0f, 0.0f, 0.0f, -1.0f, 1.0f, 0.0f, color),
+            MakeVertex( hx, -hy, 0.0f, 0.0f, 0.0f, -1.0f, 1.0f, 1.0f, color),
         };
         mesh.indices = { 0, 1, 2, 0, 2, 3 };
         return mesh;

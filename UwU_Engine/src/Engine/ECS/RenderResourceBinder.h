@@ -12,6 +12,25 @@ namespace UwU_Engine
     public:
         enum class Status { Pending, Ready, Unavailable };
 
+        static void SetMeshSource(MeshRendererComponent& mesh, std::string path)
+        {
+            if (mesh.textureFromMesh)
+                SetTexturePath(mesh, {});
+            mesh.material.meshTint = Color4{};
+            mesh.meshResourcePath = std::move(path);
+            mesh.meshResource.reset();
+            mesh.meshResourceApplied = false;
+            mesh.meshLoadFailedLogged = false;
+            if (mesh.meshResourcePath.empty())
+            {
+                // Legacy external meshes have no recorded primitive to restore.
+                if (mesh.embeddedPrimitive == PrimitiveType::CustomMesh)
+                    mesh.embeddedPrimitive = PrimitiveType::Box;
+                mesh.mesh = MeshFactory::CreatePrimitive(mesh.embeddedPrimitive);
+            }
+            mesh.InvalidateDrawable();
+        }
+
         Status Update(EntityId entity, MeshRendererComponent& mesh) const
         {
             auto& resources = ResourceManager::Instance();
@@ -189,10 +208,10 @@ namespace UwU_Engine
 
             SetShaderPath(mesh, asset.material.shaderPath);
 
-            std::string texture = asset.material.texturePath;
             if (!asset.hasTexturePath && mesh.meshResource && mesh.meshResource->IsLoaded())
-                texture = mesh.meshResource->GetData().material.diffuseTexturePath;
-            SetTexturePath(mesh, texture);
+                SetTexturePath(mesh, mesh.meshResource->GetData().material.diffuseTexturePath, true);
+            else
+                SetTexturePath(mesh, asset.material.texturePath);
 
             mesh.material.vertexEntry = asset.material.vertexEntry;
             mesh.material.pixelEntry = asset.material.pixelEntry;
@@ -209,14 +228,15 @@ namespace UwU_Engine
                 && mesh.materialResource->GetData().hasTexturePath;
             if (!explicitTexture && mesh.material.texturePath.empty() && asset.material.hasDiffuseTexture)
             {
-                SetTexturePath(mesh, asset.material.diffuseTexturePath);
+                SetTexturePath(mesh, asset.material.diffuseTexturePath, true);
             }
 
             mesh.material.meshTint = asset.material.hasDiffuseColor ? asset.material.diffuseColor : Color4{};
         }
 
-        void SetTexturePath(MeshRendererComponent& mesh, const std::string& texturePath) const
+        static void SetTexturePath(MeshRendererComponent& mesh, const std::string& texturePath, bool fromMesh = false)
         {
+            mesh.textureFromMesh = fromMesh;
             if (mesh.material.texturePath == texturePath)
                 return;
 

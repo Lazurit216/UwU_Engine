@@ -1,6 +1,6 @@
 #pragma once
 
-#ifdef UWU_PLATFORM_WINDOWS
+#if defined(UWU_PLATFORM_WINDOWS) && !defined(UWU_NO_ENTRY_POINT)
 
 extern UwU_Engine::Application* UwU_Engine::CreateApplication();
 

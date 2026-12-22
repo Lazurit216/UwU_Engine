@@ -22,4 +22,5 @@ namespace UwU_Engine
     };
 
     UWU_API CameraViewData BuildCameraView(World& world, IRenderer* renderer);
+    UWU_API SceneLighting BuildSceneLighting(World& world, const CameraViewData& camera);
 }

@@ -34,6 +34,7 @@ namespace UwU_Engine
     struct ShaderAsset
     {
         std::string sourceCode;
+        std::map<std::string, std::filesystem::file_time_type> dependencies;
     };
 
     struct SceneDocument;

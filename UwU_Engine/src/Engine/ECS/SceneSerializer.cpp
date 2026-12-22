@@ -30,30 +30,10 @@ namespace UwU_Engine
             return std::filesystem::u8path(value).wstring();
         }
 
-        const char* PrimitiveToString(PrimitiveType primitive)
-        {
-            switch (primitive)
-            {
-            case PrimitiveType::Line:       return "Line";
-            case PrimitiveType::Triangle:   return "Triangle";
-            case PrimitiveType::Quad:       return "Quad";
-            case PrimitiveType::Cube:       return "Cube";
-            case PrimitiveType::Box:        return "Box";
-            case PrimitiveType::Sphere:     return "Sphere";
-            case PrimitiveType::Plane:      return "Plane";
-            case PrimitiveType::CustomMesh: return "CustomMesh";
-            default:                        return "Triangle";
-            }
-        }
-
         PrimitiveType PrimitiveFromString(const std::string& value)
         {
-            if (value == "Line") return PrimitiveType::Line;
-            if (value == "Quad") return PrimitiveType::Quad;
-            if (value == "Cube") return PrimitiveType::Cube;
-            if (value == "Box") return PrimitiveType::Box;
-            if (value == "Sphere") return PrimitiveType::Sphere;
-            if (value == "Plane") return PrimitiveType::Plane;
+            for (const auto& option : kEmbeddedPrimitives)
+                if (value == option.name) return option.type;
             if (value == "CustomMesh") return PrimitiveType::CustomMesh;
             return PrimitiveType::Triangle;
         }
@@ -248,6 +228,9 @@ namespace UwU_Engine
             using Keys = std::unordered_set<std::string>;
             static const std::unordered_map<std::string, Keys> members = {
                 {"tag", {"name"}},
+                {"audioListener", {"active"}},
+                {"directionalLight", {"direction","color","intensity"}},
+                {"audioSource", {"clip","bus","volume","radius","priority","spatial","loop","stream","autoPlay","duck"}},
                 {"transform", {"x","y","z","scaleX","scaleY","scaleZ","rotationX","rotationY","rotationZ"}},
                 {"meshRenderer", {"primitive","meshPath","texturePath","materialPath","shaderPath","color"}},
                 {"camera", {"primary","orthographic","zoom","viewHalfWidth","viewHalfHeight","fovYRadians",
@@ -257,9 +240,9 @@ namespace UwU_Engine
                 {"playerController", {"moveSpeed","jumpSpeed"}},
                 {"script", {"module","fields"}}
             };
-            static const Keys strings{"name","primitive","meshPath","texturePath","materialPath","shaderPath","type","module"};
-            static const Keys flags{"primary","orthographic","useGravity","isStatic","isTrigger"};
-            static const Keys vectors{"color","velocity","acceleration","halfExtents","offset"};
+            static const Keys strings{"name","primitive","meshPath","texturePath","materialPath","shaderPath","type","module","clip","bus"};
+            static const Keys flags{"primary","orthographic","useGravity","isStatic","isTrigger","active","spatial","loop","stream","autoPlay","duck"};
+            static const Keys vectors{"color","direction","velocity","acceleration","halfExtents","offset"};
             auto numeric = [](const Json& n) { return n.is_number() && std::isfinite(n.get<float>()); };
             for (const auto& [component, values] : node.items())
             {
@@ -277,12 +260,20 @@ namespace UwU_Engine
                         if (strings.contains(key)) valid = value.is_string();
                         else if (flags.contains(key)) valid = value.is_boolean();
                         else if (vectors.contains(key))
-                            valid = value.is_array() && value.size() == (key == "color" ? 4 : 3)
+                            valid = value.is_array() && value.size() == (key == "color" && component == "meshRenderer" ? 4 : 3)
                                 && std::all_of(value.begin(), value.end(), numeric);
                         else if (key == "fields") valid = value.is_object();
                         else valid = numeric(value);
                     }
                     if (!valid) throw std::runtime_error("invalid prefab property: " + component + "." + key);
+                    if (component == "directionalLight")
+                    {
+                        if (key == "intensity" && value.get<float>() < 0)
+                            throw std::runtime_error("negative light intensity");
+                        if (key == "color" && std::any_of(value.begin(), value.end(),
+                            [](const Json& channel) { return channel < 0 || channel > 1; }))
+                            throw std::runtime_error("light color must be RGB in [0,1]");
+                    }
                 }
                 if (component == "meshRenderer" && values.contains("primitive"))
                 {
@@ -350,17 +341,13 @@ namespace UwU_Engine
             {
                 const Json* colorValue = FindMember(*meshRenderer, "color");
                 const Color4 color = colorValue ? ReadColor(*colorValue) : Color4{};
-                const PrimitiveType primitive = PrimitiveFromString(
+                PrimitiveType primitive = PrimitiveFromString(
                     ReadString(*meshRenderer, "primitive", "Triangle"));
-
-                MeshData mesh = MeshFactory::CreatePrimitive(primitive);
-                mesh.primitive = primitive;
-
                 const std::string meshPath = ReadString(*meshRenderer, "meshPath");
+                if (meshPath.empty() && primitive == PrimitiveType::CustomMesh)
+                    primitive = PrimitiveType::Box;
                 const std::string texturePath = ReadString(*meshRenderer, "texturePath");
                 const std::string materialPath = ReadString(*meshRenderer, "materialPath");
-
-                mesh.sourcePath = meshPath;
 
                 MaterialDesc material;
                 material.baseColor = color;
@@ -371,9 +358,37 @@ namespace UwU_Engine
 
                 auto& component = world.AddComponent<MeshRendererComponent>(
                     entity,
-                    MeshRendererComponent{ std::move(mesh), std::move(material) });
+                    MeshRendererComponent{ MeshFactory::CreatePrimitive(primitive), std::move(material) });
                 component.meshResourcePath = meshPath;
                 component.materialResourcePath = materialPath;
+            }
+
+            if (const auto* a = FindMember(node, "audioSource"))
+            {
+                AudioSourceComponent source;
+                source.clip = ReadString(*a, "clip");
+                source.bus = ReadString(*a, "bus") == "Music" ? AudioBus::Music : AudioBus::SFX;
+                source.volume = ReadFloat(*a, "volume", 1);
+                source.radius = ReadFloat(*a, "radius", 30);
+                source.priority = static_cast<int>(ReadFloat(*a, "priority", 50));
+                source.spatial = ReadBool(*a, "spatial", true);
+                source.autoPlay = ReadBool(*a, "autoPlay", true);
+                source.loop = ReadBool(*a, "loop", false);
+                source.stream = ReadBool(*a, "stream", false);
+                source.duck = ReadBool(*a, "duck", false);
+                world.AddComponent<AudioSourceComponent>(entity, source);
+            }
+            if (const auto* listener = FindMember(node, "audioListener"))
+                world.AddComponent<AudioListenerComponent>(entity, AudioListenerComponent{ReadBool(*listener, "active", true)});
+
+            if (const auto* light = FindMember(node, "directionalLight"))
+            {
+                auto& component = world.AddComponent<DirectionalLightComponent>(entity);
+                if (const auto* direction = FindMember(*light, "direction"))
+                    component.direction = ReadVector3(*direction, component.direction);
+                if (const auto* color = FindMember(*light, "color"))
+                    component.color = ReadVector3(*color, component.color);
+                component.intensity = ReadFloat(*light, "intensity", component.intensity);
             }
 
             const Json* camera = FindMember(node, "camera");
@@ -382,15 +397,12 @@ namespace UwU_Engine
                 CameraComponent component;
                 component.primary = ReadBool(*camera, "primary", true);
                 component.orthographic = ReadBool(*camera, "orthographic", true);
-                component.zoom = std::clamp(ReadFloat(*camera, "zoom", 1.0f), 0.25f, 4.0f);
+                component.zoom = std::clamp(ReadFloat(*camera, "zoom", 1.0f), 0.05f, 20.0f);
                 component.viewHalfWidth = ReadFloat(*camera, "viewHalfWidth", 1.8f);
                 component.viewHalfHeight = ReadFloat(*camera, "viewHalfHeight", 1.0f);
                 component.fovYRadians = ReadFloat(*camera, "fovYRadians", 1.04719755f);
                 component.nearPlane = ReadFloat(*camera, "nearPlane", 0.001f);
                 component.farPlane = ReadFloat(*camera, "farPlane", 1000.0f);
-                component.moveSpeed = ReadFloat(*camera, "moveSpeed", 0.8f);
-                component.zoomSpeed = ReadFloat(*camera, "zoomSpeed", 1.0f);
-                component.rotateSpeed = ReadFloat(*camera, "rotateSpeed", 0.012f);
                 world.AddComponent<CameraComponent>(entity, component);
             }
 
@@ -489,11 +501,11 @@ namespace UwU_Engine
             {
                 const Color4 color = mesh->material.baseColor;
                 node["meshRenderer"] = Json{
-                    { "primitive", PrimitiveToString(mesh->mesh.primitive) },
-                    { "meshPath", mesh->meshResourcePath.empty() ? mesh->mesh.sourcePath : mesh->meshResourcePath },
+                    { "primitive", PrimitiveToString(mesh->embeddedPrimitive) },
+                    { "meshPath", mesh->meshResourcePath },
                     { "materialPath", mesh->materialResourcePath },
                     { "shaderPath", NarrowPath(mesh->material.shaderPath) },
-                    { "texturePath", mesh->material.texturePath },
+                    { "texturePath", mesh->textureFromMesh ? "" : mesh->material.texturePath },
                     { "color", Json::array({ color.r, color.g, color.b, color.a }) }
                 };
             }
@@ -506,6 +518,20 @@ namespace UwU_Engine
                 };
             }
 
+            if (const auto* a = world.GetComponent<AudioSourceComponent>(entity))
+                node["audioSource"] = {
+                    {"clip",a->clip}, {"bus",a->bus == AudioBus::Music ? "Music" : "SFX"},
+                    {"volume",a->volume}, {"radius",a->radius}, {"priority",a->priority},
+                    {"spatial",a->spatial}, {"loop",a->loop}, {"stream",a->stream},
+                    {"autoPlay",a->autoPlay}, {"duck",a->duck}
+                };
+            if (const auto* listener = world.GetComponent<AudioListenerComponent>(entity))
+                node["audioListener"] = {{"active", listener->active}};
+            if (const auto* light = world.GetComponent<DirectionalLightComponent>(entity))
+                node["directionalLight"] = {
+                    {"direction", WriteVector3(light->direction)}, {"color", WriteVector3(light->color)},
+                    {"intensity", light->intensity}
+                };
             if (const auto* camera = world.GetComponent<CameraComponent>(entity))
             {
                 node["camera"] = Json{
@@ -516,10 +542,7 @@ namespace UwU_Engine
                     { "viewHalfHeight", camera->viewHalfHeight },
                     { "fovYRadians", camera->fovYRadians },
                     { "nearPlane", camera->nearPlane },
-                    { "farPlane", camera->farPlane },
-                    { "moveSpeed", camera->moveSpeed },
-                    { "zoomSpeed", camera->zoomSpeed },
-                    { "rotateSpeed", camera->rotateSpeed }
+                    { "farPlane", camera->farPlane }
                 };
             }
 
@@ -622,6 +645,45 @@ namespace UwU_Engine
             {
                 error = "scene contains an invalid or duplicate entity ID";
                 return false;
+            }
+            if (entity.contains("directionalLight"))
+            {
+                try
+                {
+                    ValidatePrefabNode({{"transform", Json::object()}, {"directionalLight", entity.at("directionalLight")}});
+                }
+                catch (const std::exception& e)
+                {
+                    error = std::format("directional light on entity {}: {}", id, e.what());
+                    return false;
+                }
+            }
+            if (entity.contains("audioSource") || entity.contains("audioListener"))
+            {
+                try
+                {
+                    // Reuse the prefab property schema for scene files too.
+                    Json audio = {{"transform", Json::object()}};
+                    if (entity.contains("audioListener")) audio["audioListener"] = entity.at("audioListener");
+                    if (entity.contains("audioSource"))
+                    {
+                        const auto& a = entity.at("audioSource");
+                        audio["audioSource"] = a;
+                        const auto bus = ReadString(a, "bus", "SFX");
+                        const auto volume = ReadFloat(a, "volume", 1);
+                        const auto radius = ReadFloat(a, "radius", 30);
+                        const auto priority = ReadFloat(a, "priority", 50);
+                        if ((bus != "Music" && bus != "SFX") || !(volume >= 0 && volume <= 1) ||
+                            !(radius > 0) || !(priority >= 0 && priority <= 100 && priority == std::floor(priority)))
+                            throw std::runtime_error("invalid audioSource bus, volume, radius or priority");
+                    }
+                    ValidatePrefabNode(audio);
+                }
+                catch (const std::exception& e)
+                {
+                    error = std::format("audio on entity {}: {}", id, e.what());
+                    return false;
+                }
             }
             if (entity.contains("script"))
             {

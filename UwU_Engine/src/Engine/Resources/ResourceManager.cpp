@@ -66,7 +66,8 @@ namespace UwU_Engine
                         UWU_ENGINE_INFO("[ResourceManager] Loaded {} '{}'", typeName, path);
                         return;
                     }
-                    if constexpr (std::is_same_v<T, MaterialAsset>) resource->GetData() = std::move(data);
+                    if constexpr (std::is_same_v<T, MaterialAsset> || std::is_same_v<T, ShaderAsset>)
+                        resource->GetData() = std::move(data);
                 }
                 catch (const std::exception& ex)
                 {
@@ -174,9 +175,9 @@ namespace UwU_Engine
                 {
                     if (resource->IsLoading()) continue;
                     bool dirty = changed(path, resource->GetLastWriteTime());
-                    if constexpr (std::is_same_v<std::decay_t<decltype(cache)>, Cache<MaterialAsset>>)
-                        for (const auto& [parent, stamp] : resource->GetData().dependencies)
-                            dirty |= changed(parent, stamp);
+                    if constexpr (requires { resource->GetData().dependencies; })
+                        for (const auto& [dependency, stamp] : resource->GetData().dependencies)
+                            dirty |= changed(dependency, stamp);
                     if (dirty) paths.push_back(path);
                 }
             }

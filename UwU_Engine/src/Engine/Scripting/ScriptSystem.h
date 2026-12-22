@@ -11,6 +11,7 @@ namespace UwU_Engine
     class InputManager;
     class PhysicsSystem;
     class JobSystem;
+    class AudioSystem;
     struct SceneAsset;
 
     class UWU_API ScriptSystem
@@ -18,7 +19,7 @@ namespace UwU_Engine
     public:
         ScriptSystem();
         ~ScriptSystem();
-        void Initialize(const std::filesystem::path& assetsRoot, const std::wstring& fallbackShader);
+        void Initialize(const std::filesystem::path& assetsRoot, const std::wstring& fallbackShader, AudioSystem* audio = nullptr);
         void Shutdown();
         bool ValidateScene(const SceneAsset& scene, std::string* error = nullptr) const;
         void BeginPlay(World& world);

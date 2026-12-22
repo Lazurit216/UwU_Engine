@@ -1,7 +1,6 @@
 #pragma once
 
 #include "Engine/GameState/IGameState.h"
-#include "Engine/ECS/CameraSystem.h"
 #include "Engine/ECS/Components.h"
 #include "Engine/ECS/RenderSystem.h"
 #include "Engine/ECS/SceneSerializer.h"
@@ -23,6 +22,9 @@ namespace UwU_Engine
 
         void OnEnter(const StateContext& ctx)  override;
         void OnExit(const StateContext& ctx)   override;
+        void OnPause(const StateContext&) override { m_audio.SetPaused(true); }
+        void OnResume(const StateContext&) override { m_audio.SetPaused(false); }
+        AudioSystem& Audio() { return m_audio; }
 
         bool OnEvent(const StateContext& ctx, Event& e)  override;
         void FixedUpdate(const StateContext& ctx, float fixedDt) override;
@@ -48,12 +50,11 @@ namespace UwU_Engine
         bool HasScene() const { return m_hasScene; }
         bool IsSceneLoading() const { return m_pendingScene != nullptr; }
         const std::string& GetScenePath() const { return m_scenePath; }
-        std::optional<bool> ApplyPendingSceneLoad();
-        void UpdateEditorCamera(const StateContext& ctx, float dt);
+        std::optional<bool> ApplyPendingSceneLoad(bool openInEditor = false);
 
     private:
         friend class EditorState;
-        bool ApplyScene(const SceneAsset& scene, bool restoreSnapshot = false);
+        bool ApplyScene(const SceneAsset& scene, bool restoreSnapshot = false, bool openInEditor = false);
         void OnKeyPressed(KeyPressedEvent& ke);
         void SetupPhysicsEventLogging();
     private:
@@ -61,13 +62,13 @@ namespace UwU_Engine
         std::shared_ptr<IGameState>    m_pendingPush;
 
         World        m_world;
+        AudioSystem  m_audio;
         ScriptSystem m_scripts;
         bool m_scriptPlay = false;
         RenderSystem m_renderSystem;
         PhysicsSystem m_physicsSystem;
         bool m_parallelPhysics = true;
         PhysicsDebugRenderSystem m_physicsDebugRenderSystem;
-        CameraControlSystem m_cameraSystem;
         SceneSerializer m_sceneSerializer;
         std::wstring m_shaderPath;
         std::string m_scenePath;

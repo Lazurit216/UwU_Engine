@@ -1,0 +1,9 @@
+{
+  "PlayerMoveLeft": "Left",
+  "PlayerMoveRight": "Right",
+  "PlayerMoveForward": "Up",
+  "PlayerMoveBackward": "Down",
+  "PlayerJump": "Space",
+  "Pulse": "Space",
+  "PushSphere": "F"
+}

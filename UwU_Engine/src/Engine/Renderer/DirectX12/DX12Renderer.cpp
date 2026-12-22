@@ -82,6 +82,14 @@ namespace UwU_Engine
     bool DX12Renderer::InitSwapChainAndResources(HWND hwnd)
     {
         if (!CreateDrawableRootSignature()) return false;
+        // The second slot keeps wireframe/debug lines independent of scene lights.
+        const auto upload = CD3DX12_HEAP_PROPERTIES(D3D12_HEAP_TYPE_UPLOAD);
+        const auto buffer = CD3DX12_RESOURCE_DESC::Buffer(2 * LightBufferStride);
+        CHECK_HR(m_device->CreateCommittedResource(&upload, D3D12_HEAP_FLAG_NONE, &buffer,
+            D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(&m_lightBuffer)));
+        const D3D12_RANGE noRead{ 0, 0 };
+        CHECK_HR(m_lightBuffer->Map(0, &noRead, &m_mappedLighting));
+        std::memset(m_mappedLighting, 0, 2 * LightBufferStride);
         if (!CreateCommandObjects())     return false;
         if (!CreateSwapChain(hwnd))      return false;
         if (!CreateRTVHeap())            return false;
@@ -112,6 +120,9 @@ namespace UwU_Engine
         m_commandList.Reset();
         m_pipelines.clear();
         m_rootSignature.Reset();
+        if (m_mappedLighting) m_lightBuffer->Unmap(0, nullptr);
+        m_mappedLighting = nullptr;
+        m_lightBuffer.Reset();
         m_geometryCache.Clear();
         m_textureCache.Clear();
         m_commandAllocator.Reset();
@@ -233,15 +244,24 @@ namespace UwU_Engine
         m_backBufferIndex = m_swapChain->GetCurrentBackBufferIndex();
     }
 
+    void DX12Renderer::SetSceneLighting(const SceneLighting& lighting)
+    {
+        // EndFrame waits for the GPU before this renderer can reuse the upload buffer.
+        if (m_recordingFrame)
+            std::memcpy(m_mappedLighting, &lighting, sizeof(lighting));
+    }
+
     bool DX12Renderer::CreateDrawableRootSignature()
     {
         CD3DX12_DESCRIPTOR_RANGE textureTable;
         textureTable.Init(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 0);
 
-        CD3DX12_ROOT_PARAMETER params[3];
+        // 28 transform + 32 material + 1 texture table + 2 scene CBV = 63 DWORDs.
+        CD3DX12_ROOT_PARAMETER params[4];
         params[2].InitAsConstants(32, 1, 0, D3D12_SHADER_VISIBILITY_PIXEL);
-        params[0].InitAsConstants(16, 0, 0, D3D12_SHADER_VISIBILITY_VERTEX);
+        params[0].InitAsConstants(28, 0, 0, D3D12_SHADER_VISIBILITY_VERTEX);
         params[1].InitAsDescriptorTable(1, &textureTable, D3D12_SHADER_VISIBILITY_PIXEL);
+        params[3].InitAsConstantBufferView(2, 0, D3D12_SHADER_VISIBILITY_PIXEL);
 
         CD3DX12_STATIC_SAMPLER_DESC sampler(
             0,
@@ -250,7 +270,7 @@ namespace UwU_Engine
             D3D12_TEXTURE_ADDRESS_MODE_WRAP,
             D3D12_TEXTURE_ADDRESS_MODE_WRAP);
 
-        CD3DX12_ROOT_SIGNATURE_DESC desc(3, params, 1, &sampler,
+        CD3DX12_ROOT_SIGNATURE_DESC desc(4, params, 1, &sampler,
             D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT);
 
         ComPtr<ID3DBlob> serialized, errors;
@@ -298,17 +318,17 @@ namespace UwU_Engine
             || !ps.CompileFromFile(material.shaderPath, material.pixelEntry, material.pixelProfile))
             return nullptr;
 
-        DX12PipelineState pipeline;
-        if (!pipeline.Build(m_device.Get(), m_rootSignature.Get(), vs, ps,
-            DX12MeshGeometry::GetInputLayout(), topology, material))
-            return nullptr;
-
         auto result = std::make_shared<DX12MaterialPipeline>();
         if (!ps.ReflectMaterial(result->layout))
         {
             UWU_ENGINE_ERROR("Invalid pixel shader material layout in '{}'", std::filesystem::path(material.shaderPath).string());
             return nullptr;
         }
+        DX12PipelineState pipeline;
+        if (!pipeline.Build(m_device.Get(), m_rootSignature.Get(), vs, ps,
+            DX12MeshGeometry::GetInputLayout(), topology, material))
+            return nullptr;
+
         result->state = std::move(pipeline.PSO);
         m_pipelines.emplace(key, result);
         UWU_PROFILE_PLOT("Cached material PSOs", static_cast<int64_t>(m_pipelines.size()));

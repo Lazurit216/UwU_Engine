@@ -84,6 +84,7 @@ namespace UwU_Engine
         std::wstring shader;
         std::unique_ptr<Runtime> active;
         World* world = nullptr;
+        AudioSystem* audio = nullptr;
         const InputManager* input = nullptr;
         const PhysicsSystem* physics = nullptr;
         uint64_t generation = 1;
@@ -129,6 +130,26 @@ namespace UwU_Engine
         {
             auto& ctx = runtime.context;
             ctx.set_function("is_alive", [this](Handle h) { return Alive(h); });
+            ctx.set_function("play_audio", [this](Handle h) -> AudioHandle {
+                return audio && Alive(h) ? audio->Play(h.id) : 0;
+            });
+            ctx.set_function("stop_audio", [this](AudioHandle handle) {
+                return audio && audio->Stop(handle);
+            });
+            ctx.set_function("play_one_shot", [this](const std::string& clip, sol::table position,
+                sol::optional<bool> duck) -> AudioHandle {
+                if (!audio || !world) return 0;
+                AudioPlayParams p;
+                p.clip = clip;
+                p.duck = duck.value_or(false);
+                p.priority = p.duck ? 100 : 80;
+                return audio->PlayOneShot(p, ReadVector(position));
+            });
+            ctx.set_function("set_bus_volume", [this](const std::string& bus, float gain) {
+                if (!audio || !(gain >= 0 && gain <= 1) || (bus != "Music" && bus != "SFX"))
+                    throw std::runtime_error("expected Music or SFX and volume in [0,1]");
+                audio->SetBusVolume(bus == "Music" ? AudioBus::Music : AudioBus::SFX, gain);
+            });
             ctx.set_function("get_position", [this](Handle h) -> sol::object {
                 auto& lua = active->lua;
                 auto* t = Alive(h) ? world->GetComponent<TransformComponent>(h.id) : nullptr;
@@ -332,9 +353,10 @@ namespace UwU_Engine
     ScriptSystem::ScriptSystem() = default;
     ScriptSystem::~ScriptSystem() = default;
 
-    void ScriptSystem::Initialize(const fs::path& root, const std::wstring& shader)
+    void ScriptSystem::Initialize(const fs::path& root, const std::wstring& shader, AudioSystem* audio)
     {
         m_impl = std::make_unique<Impl>();
+        m_impl->audio = audio;
         m_impl->root = fs::absolute(root).lexically_normal();
         m_impl->shader = shader;
         m_impl->active = std::make_unique<Runtime>();

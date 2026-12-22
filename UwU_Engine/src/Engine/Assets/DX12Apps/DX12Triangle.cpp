@@ -89,7 +89,18 @@ namespace UwU_Engine
         ID3D12GraphicsCommandList* cmd = m_renderer->GetCommandList();
 
         BindMaterial(*cmd, constants);
+        // Preserve the WVP prefix for existing shaders. Each world axis carries
+        // one translation component in w (row-vector convention).
+        XMFLOAT4X4 axes;
+        XMStoreFloat4x4(&axes, world);
+        axes._14 = axes._41;
+        axes._24 = axes._42;
+        axes._34 = axes._43;
         cmd->SetGraphicsRoot32BitConstants(0, 16, &finalTransform, 0);
+        cmd->SetGraphicsRoot32BitConstants(0, 12, &axes, 16);
+        const bool lines = m_primitiveTopology == D3D_PRIMITIVE_TOPOLOGY_LINELIST;
+        cmd->SetGraphicsRootConstantBufferView(3, m_renderer->m_lightBuffer->GetGPUVirtualAddress()
+            + (lines ? DX12Renderer::LightBufferStride : 0));
         cmd->IASetPrimitiveTopology(m_primitiveTopology);
         const auto& vertexBufferView = m_geometry->GetVertexBufferView();
         const auto& indexBufferView = m_geometry->GetIndexBufferView();

@@ -260,6 +260,26 @@
         "primitive": "Sphere",
         "materialPath": "Assets/Materials/PbrGrid/M0_R92.material.json"
       }
+    },
+    {
+      "id": 18,
+      "tag": { "name": "Warm key light" },
+      "transform": {},
+      "directionalLight": {
+        "direction": [0.55, -0.8, 0.85],
+        "color": [1.0, 0.9, 0.8],
+        "intensity": 3.0
+      }
+    },
+    {
+      "id": 19,
+      "tag": { "name": "Cool fill light" },
+      "transform": {},
+      "directionalLight": {
+        "direction": [-0.75, -0.1, 0.45],
+        "color": [0.42308, 0.61538, 1.0],
+        "intensity": 1.3
+      }
     }
   ]
 }

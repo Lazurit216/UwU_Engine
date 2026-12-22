@@ -4,6 +4,29 @@
 
 namespace UwU_Engine
 {
+    struct PrimitiveOption
+    {
+        PrimitiveType type;
+        const char* name;
+    };
+
+    inline constexpr PrimitiveOption kEmbeddedPrimitives[] = {
+        { PrimitiveType::Line, "Line" },
+        { PrimitiveType::Triangle, "Triangle" },
+        { PrimitiveType::Quad, "Quad" },
+        { PrimitiveType::Cube, "Cube" },
+        { PrimitiveType::Box, "Box" },
+        { PrimitiveType::Sphere, "Sphere" },
+        { PrimitiveType::Plane, "Plane" }
+    };
+
+    inline const char* PrimitiveToString(PrimitiveType primitive)
+    {
+        for (const auto& option : kEmbeddedPrimitives)
+            if (option.type == primitive) return option.name;
+        return "CustomMesh";
+    }
+
     class UWU_API MeshFactory
     {
     public:
