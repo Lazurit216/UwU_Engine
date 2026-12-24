@@ -3,150 +3,64 @@
   "entities": [
     {
       "id": 1,
-      "tag": {
-        "name": "Beacon"
-      },
-      "transform": {
-        "scaleX": 0.52,
-        "scaleY": 0.52,
-        "scaleZ": 0.52
-      },
+      "tag": { "name": "Rat" },
+      "transform": { "rotationX": -1.57079633, "scaleX": 2.45, "scaleY": 2.45, "scaleZ": 2.45 },
       "meshRenderer": {
-        "primitive": "Sphere",
-        "color": [
-          0.12,
-          0.83,
-          1,
-          1
-        ]
+        "primitive": "CustomMesh",
+        "meshPath": "Assets/Models/rat/street_rat.fbx",
+        "materialPath": "Assets/Materials/StreetRat.material.json"
       },
       "script": {
         "module": "Scripts/audio_arena.lua",
-        "fields": {
-          "beacon_hp": 9,
-          "waves": 4
-        }
+        "fields": { "rat_hp": 9, "wave_size": 3, "turn_speed": 2.65, "ball_speed": 16, "ball_spin_rps": 5 }
       }
     },
     {
       "id": 2,
-      "tag": {
-        "name": "Main camera"
-      },
-      "transform": {
-        "z": -12
-      },
-      "camera": {
-        "orthographic": true,
-        "viewHalfWidth": 10,
-        "viewHalfHeight": 7.5,
-        "zoom": 1
-      },
-      "audioListener": {
-        "active": true
-      }
+      "tag": { "name": "Main camera" },
+      "transform": { "y": 1.834, "z": -3.69, "rotationX": 0.33 },
+      "camera": { "primary": true, "orthographic": false, "fovYRadians": 1.08, "nearPlane": 0.05, "farPlane": 110 },
+      "audioListener": { "active": true },
+      "script": { "module": "Scripts/rat_camera.lua" }
     },
     {
       "id": 3,
-      "tag": {
-        "name": "Orbit - Music"
-      },
+      "tag": { "name": "Free Bird" },
       "transform": {},
       "audioSource": {
-        "clip": "Audio/orbit.wav",
+        "clip": "Audio/free_bird_solo.mp3",
         "bus": "Music",
-        "volume": 0.75,
+        "volume": 0.32,
         "priority": 100,
         "stream": true,
         "loop": true,
+        "autoPlay": true,
         "spatial": false
       }
     },
     {
       "id": 4,
-      "tag": {
-        "name": "Emitter"
-      },
-      "transform": {
-        "x": 4,
-        "y": 2.5,
-        "z": -4,
-        "scaleX": 0.35,
-        "scaleY": 0.35,
-        "scaleZ": 0.35
-      },
-      "meshRenderer": {
-        "primitive": "Sphere",
-        "color": [
-          0.92,
-          0.59,
-          0.14,
-          1
-        ]
-      },
-      "audioSource": {
-        "clip": "Audio/hum.wav",
-        "priority": 45,
-        "loop": true,
-        "volume": 0.48,
-        "radius": 22
-      }
+      "tag": { "name": "Arena floor" },
+      "transform": { "scaleX": 140, "scaleZ": 140 },
+      "meshRenderer": { "primitive": "Plane", "materialPath": "Assets/Materials/ArenaFloor.material.json" }
     },
     {
       "id": 5,
-      "tag": {
-        "name": "Wall"
-      },
-      "transform": {
-        "x": -5,
-        "y": 1.25,
-        "z": -8,
-        "scaleX": 1.8,
-        "scaleY": 2,
-        "scaleZ": 0.3
-      },
-      "meshRenderer": {
-        "primitive": "Cube",
-        "color": [
-          0.24,
-          0.36,
-          0.56,
-          1
-        ]
-      },
-      "collider": {
-        "type": "Box",
-        "halfExtents": [
-          0.5,
-          0.5,
-          0.5
-        ]
-      }
+      "tag": { "name": "Warm key" },
+      "transform": {},
+      "directionalLight": { "direction": [0.55, -0.96, 0.42], "color": [1.0, 0.91, 0.78], "intensity": 1.15 }
     },
     {
       "id": 6,
-      "tag": {
-        "name": "Damage - priority"
-      },
+      "tag": { "name": "Cool fill" },
       "transform": {},
-      "audioSource": {
-        "clip": "Audio/damage.wav",
-        "autoPlay": false,
-        "priority": 100,
-        "duck": true
-      }
+      "directionalLight": { "direction": [-0.88, -0.35, 0.22], "color": [0.62, 0.8, 1.0], "intensity": 0.77 }
     },
     {
       "id": 7,
-      "tag": {
-        "name": "Pulse"
-      },
+      "tag": { "name": "Rim" },
       "transform": {},
-      "audioSource": {
-        "clip": "Audio/pulse.wav",
-        "autoPlay": false,
-        "priority": 80
-      }
+      "directionalLight": { "direction": [0.16, -0.32, -1.0], "color": [0.88, 0.96, 1.0], "intensity": 0.93 }
     }
   ]
 }

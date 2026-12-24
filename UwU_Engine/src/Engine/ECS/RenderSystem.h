@@ -28,7 +28,7 @@ namespace UwU_Engine
                 return false;
 
             UWU_PROFILE_ZONE("Scene mesh render");
-            const CameraViewData camera = FindActiveCamera(world, renderer);
+            const CameraViewData camera = BuildCameraView(world, renderer);
             renderer->SetSceneLighting(BuildSceneLighting(world, camera));
             const bool useSpatialCulling = m_spatialCullingEnabled
                 && camera.enabled
@@ -47,8 +47,8 @@ namespace UwU_Engine
                     world.ForEach<TransformComponent, MeshRendererComponent>(
                         [this, &world](EntityId entity, TransformComponent& transform, MeshRendererComponent& mesh)
                         {
-                            const ObjectTransform worldTransform = ToObjectTransform(world, entity, transform);
-                            m_spatialGrid.Insert(entity, ComputeBounds(mesh.mesh, worldTransform));
+                            m_spatialGrid.Insert(entity, ComputeBounds(mesh.mesh,
+                                mesh.ApplyMeshOrigin(BuildWorldTransformMatrix(world, entity, transform))));
                         });
                 }
                 {
@@ -102,7 +102,8 @@ namespace UwU_Engine
                 {
                     if ((useSpatialCulling && !visibleEntities.contains(entity)) || !mesh.drawable || !mesh.drawable->IsReady())
                         return;
-                    auto t = ToObjectTransform(world, entity, transform);
+                    ObjectTransform t;
+                    t.world = mesh.ApplyMeshOrigin(BuildWorldTransformMatrix(world, entity, transform));
                     t.useViewProjection = camera.enabled;
                     if (camera.enabled) t.viewProjection = camera.viewProjection;
                     // Components and drawable versions stay pinned until this frame's owner-thread wait.
@@ -186,87 +187,28 @@ namespace UwU_Engine
             return true;
         }
 
-        ObjectTransform ToObjectTransform(World& world, EntityId entity, const TransformComponent& transform) const
+        static SpatialBounds2D ComputeBounds(const MeshData& mesh, const Matrix4& world)
         {
-            const TransformComponent worldTransform = BuildWorldTransform(world, entity, transform);
-
-            ObjectTransform local;
-            local.x = worldTransform.x;
-            local.y = worldTransform.y;
-            local.z = worldTransform.z;
-            local.rotation = 0.0f;
-            local.rotationX = worldTransform.rotationX;
-            local.rotationY = worldTransform.rotationY;
-            local.rotationZ = worldTransform.rotationZ;
-            local.scale = 1.0f;
-            local.scaleX = worldTransform.scaleX;
-            local.scaleY = worldTransform.scaleY;
-            local.scaleZ = worldTransform.scaleZ;
-
-            return local;
-        }
-
-        CameraViewData FindActiveCamera(World& world, IRenderer* renderer) const
-        {
-            return BuildCameraView(world, renderer);
-        }
-
-        SpatialBounds2D ComputeBounds(const MeshData& mesh, const ObjectTransform& transform) const
-        {
-            float minX = -0.5f;
-            float minY = -0.5f;
-            float maxX = 0.5f;
-            float maxY = 0.5f;
-
+            Vector3 lo{ -0.5f }, hi{ 0.5f };
             if (!mesh.vertices.empty())
             {
-                minX = maxX = mesh.vertices[0].position[0];
-                minY = maxY = mesh.vertices[0].position[1];
-
+                const auto& p = mesh.vertices.front().position;
+                lo = hi = Vector3{ p[0], p[1], p[2] };
                 for (const auto& vertex : mesh.vertices)
                 {
-                    minX = (std::min)(minX, vertex.position[0]);
-                    minY = (std::min)(minY, vertex.position[1]);
-                    maxX = (std::max)(maxX, vertex.position[0]);
-                    maxY = (std::max)(maxY, vertex.position[1]);
+                    const auto& v = vertex.position;
+                    const Vector3 point{ v[0], v[1], v[2] };
+                    lo = glm::min(lo, point);
+                    hi = glm::max(hi, point);
                 }
             }
 
-            const float rotationZ = transform.rotation + transform.rotationZ;
-            const float c = std::cos(rotationZ);
-            const float s = std::sin(rotationZ);
-            const float corners[4][2] = {
-                { minX, minY },
-                { minX, maxY },
-                { maxX, minY },
-                { maxX, maxY }
-            };
-
-            SpatialBounds2D bounds;
-            bool first = true;
-            for (const auto& corner : corners)
-            {
-                const float scaledX = corner[0] * transform.scale * transform.scaleX;
-                const float scaledY = corner[1] * transform.scale * transform.scaleY;
-                const float worldX = transform.x + scaledX * c - scaledY * s;
-                const float worldY = transform.y + scaledX * s + scaledY * c;
-
-                if (first)
-                {
-                    bounds.minX = bounds.maxX = worldX;
-                    bounds.minY = bounds.maxY = worldY;
-                    first = false;
-                }
-                else
-                {
-                    bounds.minX = (std::min)(bounds.minX, worldX);
-                    bounds.minY = (std::min)(bounds.minY, worldY);
-                    bounds.maxX = (std::max)(bounds.maxX, worldX);
-                    bounds.maxY = (std::max)(bounds.maxY, worldY);
-                }
-            }
-
-            return bounds;
+            // After a pitch or yaw, local Z also contributes to the visible XY bounds.
+            const Vector4 center = world * Vector4{ (lo + hi) * 0.5f, 1.0f };
+            const Vector3 half = (hi - lo) * 0.5f;
+            const Vector2 extent = glm::abs(Vector2{ world[0] }) * half.x
+                + glm::abs(Vector2{ world[1] }) * half.y + glm::abs(Vector2{ world[2] }) * half.z;
+            return { center.x - extent.x, center.y - extent.y, center.x + extent.x, center.y + extent.y };
         }
 
         struct DrawPacket

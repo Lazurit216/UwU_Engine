@@ -26,7 +26,7 @@ echo    Visual Studio solution:
 echo    "%CD%\%BUILD_DIR%\UwU_Engine.slnx"
 echo.
 echo    Final output:
-echo    "%CD%\bin\%OUTPUT_VARIANT%\Sandbox\Sandbox.exe"
+echo    "%CD%\bin\%OUTPUT_VARIANT%\Sandbox\UwU Engine.exe"
 echo    "%CD%\bin\%OUTPUT_VARIANT%\Sandbox\UwU_Engine.dll"
 echo.
 echo    Intermediate files are in:

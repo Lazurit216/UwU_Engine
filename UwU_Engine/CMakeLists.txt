@@ -24,7 +24,7 @@ set_source_files_properties(src/Engine/Audio/Miniaudio.cpp PROPERTIES SKIP_PRECO
 
 set_target_properties(UwU_Engine PROPERTIES
     FOLDER "UwU Engine" 
-    RUNTIME_OUTPUT_DIRECTORY   "${OUTPUT_DIR}/UwU_Engine"
+    RUNTIME_OUTPUT_DIRECTORY   "${OUTPUT_DIR}/Sandbox"
     LIBRARY_OUTPUT_DIRECTORY   "${OUTPUT_DIR}/UwU_Engine"
     ARCHIVE_OUTPUT_DIRECTORY   "${OUTPUT_DIR}/UwU_Engine"
     PDB_OUTPUT_DIRECTORY       "${INT_DIR}/UwU_Engine"
@@ -49,7 +49,7 @@ endforeach()
 
 target_include_directories(UwU_Engine PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_compile_definitions(UwU_Engine PRIVATE UWU_BUILD_DLL UWU_PLATFORM_WINDOWS NOMINMAX SOL_ALL_SAFETIES_ON=1)
-target_link_libraries(UwU_Engine PRIVATE shell32 enkiTS uwu_lua)
+target_link_libraries(UwU_Engine PRIVATE shell32 ole32 enkiTS uwu_lua)
 target_include_directories(UwU_Engine PRIVATE "${CMAKE_SOURCE_DIR}/ExternalLibs/sol2 v3.3.0/include")
 
 if(UWU_ENABLE_TRACY)
@@ -161,29 +161,10 @@ target_precompile_headers(UwU_Engine PUBLIC
     "src/uwupch.h" 
 )
 
-# Create folder and copy DLL next to Sandbox.exe
 add_custom_command(TARGET UwU_Engine POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E make_directory ${OUTPUT_DIR}/Sandbox
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        $<TARGET_FILE:UwU_Engine>
-        ${OUTPUT_DIR}/Sandbox/
-    COMMENT "Copying UwU_Engine.dll to {OUTPUT_DIR}/Sandbox/"
+        "$<IF:$<CONFIG:Debug>,${UWU_ASSIMP_DEBUG_DLL},${UWU_ASSIMP_RELEASE_DLL}>"
+        "$<TARGET_FILE_DIR:UwU_Engine>/"
+    COMMENT "Copying Assimp DLL to Sandbox"
+    VERBATIM
 )
-
-if(UWU_ASSIMP_DEBUG_ENABLED AND EXISTS "${UWU_ASSIMP_DEBUG_DLL}")
-    add_custom_command(TARGET UwU_Engine POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different
-            "${UWU_ASSIMP_DEBUG_DLL}"
-            "${OUTPUT_DIR}/Sandbox/"
-        COMMENT "Copying Assimp Debug DLL to Sandbox output"
-    )
-endif()
-
-if(UWU_ASSIMP_RELEASE_ENABLED AND EXISTS "${UWU_ASSIMP_RELEASE_DLL}")
-    add_custom_command(TARGET UwU_Engine POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different
-            "${UWU_ASSIMP_RELEASE_DLL}"
-            "${OUTPUT_DIR}/Sandbox/"
-        COMMENT "Copying Assimp Release DLL to Sandbox output"
-    )
-endif()

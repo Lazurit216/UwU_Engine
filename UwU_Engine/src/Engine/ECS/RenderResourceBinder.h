@@ -224,9 +224,11 @@ namespace UwU_Engine
         {
             mesh.mesh = asset.mesh;
 
-            const bool explicitTexture = mesh.materialResource && mesh.materialResource->IsLoaded()
-                && mesh.materialResource->GetData().hasTexturePath;
-            if (!explicitTexture && mesh.material.texturePath.empty() && asset.material.hasDiffuseTexture)
+            // ApplyMaterialAsset selects the texture once an explicit material is ready.
+            // Don't queue a stale exporter path while that material is still loading.
+            const bool useMeshTexture = mesh.materialResourcePath.empty()
+                || (mesh.materialResourceApplied && mesh.materialResource && !mesh.materialResource->GetData().hasTexturePath);
+            if (useMeshTexture && mesh.material.texturePath.empty() && asset.material.hasDiffuseTexture)
             {
                 SetTexturePath(mesh, asset.material.diffuseTexturePath, true);
             }

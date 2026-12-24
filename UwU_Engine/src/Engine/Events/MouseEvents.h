@@ -48,6 +48,16 @@ namespace UwU_Engine
         float m_x, m_y;
     };
 
+    // Relative device counts, independent of cursor position and screen edges.
+    class UWU_API MouseMotionEvent : public Event
+    {
+    public:
+        MouseMotionEvent(float x, float y) : dx(x), dy(y) {}
+        EventType GetType() const override { return EventType::MouseMotion; }
+        const char* GetName() const override { return "MouseMotionEvent"; }
+        float dx, dy;
+    };
+
     class UWU_API MouseWheelEvent : public Event
     {
     public:

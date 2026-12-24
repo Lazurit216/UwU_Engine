@@ -105,12 +105,12 @@
 
     git status --short --branch
     & '.\Build Debug.bat'
-    & '.\bin\Debug-x64\Sandbox\Sandbox.exe'
+    & '.\bin\Debug-x64\Sandbox\UwU Engine.exe'
 
 Ожидаются ветка audio-system, сообщение Build finished successfully! и окно Sandbox. Текущий Debug-скрипт отключает Tracy без вопроса. В редакторе открыть Assets → Scenes → audio_arena.json, затем Play. Для замеров выполнить отдельную сборку Release и выбрать Y для Tracy.
 
     & '.\Build Release.bat'
-    & '.\bin\Release-x64-Tracy\Sandbox\Sandbox.exe'
+    & '.\bin\Release-x64-Tracy\Sandbox\UwU Engine.exe'
     git diff --check
 
 Ожидаются успешная сборка, запуск Release с Tracy и отсутствие ошибок пробельных символов в отслеживаемых изменениях. Не менять стартовую сцену в engine_config.json.

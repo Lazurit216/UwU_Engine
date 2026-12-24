@@ -18,7 +18,9 @@ namespace UwU_Engine
         MouseButtonPressed,
         MouseButtonReleased,
         MouseMoved,
-        MouseWheel
+        MouseWheel,
+        MouseMotion,
+        WindowFocusLost
     };
 
     class UWU_API Event

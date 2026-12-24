@@ -32,9 +32,10 @@ foreach(ASSET ${SANDBOX_ASSETS})
 endforeach()
 source_group(TREE "${CMAKE_CURRENT_SOURCE_DIR}/src/Assets" PREFIX "Assets" FILES ${SANDBOX_ASSETS})
 
-add_executable(Sandbox src/Sandbox.manifest ${SANDBOX_SOURCES} ${SANDBOX_SHADERS} ${SANDBOX_JSON} ${SANDBOX_ASSETS})
+add_executable(Sandbox src/Sandbox.manifest src/Sandbox.rc ${SANDBOX_SOURCES} ${SANDBOX_SHADERS} ${SANDBOX_JSON} ${SANDBOX_ASSETS})
 
 set_target_properties(Sandbox PROPERTIES
+    OUTPUT_NAME "UwU Engine"
     FOLDER "Sandbox"
     VS_DEBUGGER_WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/src"
     RUNTIME_OUTPUT_DIRECTORY   "${OUTPUT_DIR}/Sandbox"
@@ -54,6 +55,7 @@ foreach(SOURCE_FILE ${SANDBOX_SOURCES})
 endforeach()
 
 target_include_directories(Sandbox PRIVATE
+    "${CMAKE_SOURCE_DIR}"
     "${CMAKE_SOURCE_DIR}/UwU_Engine/src"
     "${CMAKE_SOURCE_DIR}/ExternalLibs/nlohmann_json/include")
 target_link_libraries(Sandbox PRIVATE UwU_Engine)

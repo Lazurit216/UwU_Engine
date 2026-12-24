@@ -60,15 +60,11 @@ namespace UwU_Engine
             UWU_ENGINE_ERROR("[DX12Triangle] Renderer doesn't exist or app don't ready");
             return;
         }
-        const float scaleX = m_transform.scale * m_transform.scaleX;
-        const float scaleY = m_transform.scale * m_transform.scaleY;
-        const float scaleZ = m_transform.scale * m_transform.scaleZ;
-        const float rotationZ = m_transform.rotation + m_transform.rotationZ;
-
-        XMMATRIX world =
-            XMMatrixScaling(scaleX, scaleY, scaleZ)
-            * XMMatrixRotationRollPitchYaw(m_transform.rotationX, m_transform.rotationY, rotationZ)
-            * XMMatrixTranslation(m_transform.x, m_transform.y, m_transform.z);
+        // A GLM column is a DirectX row for the same transform acting on row vectors.
+        // Do not reconstruct Euler angles here: DirectX roll/pitch/yaw uses another order.
+        XMFLOAT4X4 worldData;
+        std::memcpy(&worldData, glm::value_ptr(m_transform.world), sizeof(worldData));
+        const XMMATRIX world = XMLoadFloat4x4(&worldData);
 
         XMMATRIX finalTransform = world;
         if (m_transform.useViewProjection)

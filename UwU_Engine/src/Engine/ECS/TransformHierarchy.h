@@ -8,9 +8,9 @@ namespace UwU_Engine
     inline Matrix4 BuildLocalTransformMatrix(const TransformComponent& transform)
     {
         Matrix4 matrix{ 1.0f };
-        matrix = glm::translate(matrix, Vector3{ transform.x, transform.y, transform.z });
-        matrix *= RotationMatrix(transform.rotationX, transform.rotationY, transform.rotationZ);
-        matrix = glm::scale(matrix, Vector3{ transform.scaleX, transform.scaleY, transform.scaleZ });
+        matrix = glm::translate(matrix, transform.position);
+        matrix *= RotationMatrix(transform.rotation);
+        matrix = glm::scale(matrix, transform.scale);
         return matrix;
     }
 
@@ -28,19 +28,24 @@ namespace UwU_Engine
         transform.scaleY = Length(axisY);
         transform.scaleZ = Length(axisZ);
 
-        if (transform.scaleX > 0.000001f) axisX /= transform.scaleX;
-        if (transform.scaleY > 0.000001f) axisY /= transform.scaleY;
-        if (transform.scaleZ > 0.000001f) axisZ /= transform.scaleZ;
+        if (transform.scaleX < 1e-6f || transform.scaleY < 1e-6f || transform.scaleZ < 1e-6f)
+            return transform;
+
+        // A reflection is a signed scale, not a rotation. Non-uniform parents
+        // can also introduce shear. Use orthogonal axes for a rigid pose.
+        if (Dot(glm::cross(axisX, axisY), axisZ) < 0.0f)
+            transform.scaleX = -transform.scaleX;
+        axisX /= transform.scaleX;
+        axisY /= transform.scaleY;
+        axisZ = Normalize(glm::cross(axisX, axisY), { 0.0f, 0.0f, 1.0f });
+        axisY = glm::cross(axisZ, axisX);
 
         Matrix4 rotation{ 1.0f };
         rotation[0] = Vector4{ axisX, 0.0f };
         rotation[1] = Vector4{ axisY, 0.0f };
         rotation[2] = Vector4{ axisZ, 0.0f };
 
-        const Vector3 euler = glm::eulerAngles(glm::quat_cast(rotation));
-        transform.rotationX = euler.x;
-        transform.rotationY = euler.y;
-        transform.rotationZ = euler.z;
+        transform.rotation = EulerAnglesXYZ(rotation);
         return transform;
     }
 
@@ -73,14 +78,10 @@ namespace UwU_Engine
     inline TransformComponent BuildWorldTransform(const World& world, EntityId entity, const TransformComponent& local,
         const FindLocal& findLocal)
     {
-        // For an axis-aligned root with positive scale, decomposition returns the local TRS.
-        if (local.rotationX == 0 && local.rotationY == 0 && local.rotationZ == 0
-            && local.scaleX > 0.000001f && local.scaleY > 0.000001f && local.scaleZ > 0.000001f)
-        {
-            const auto* hierarchy = world.GetComponent<HierarchyComponent>(entity);
-            if (!hierarchy || hierarchy->parent == kInvalidEntity)
-                return local;
-        }
+        // A root already has its world pose, including full turns and signed scale.
+        const auto* hierarchy = world.GetComponent<HierarchyComponent>(entity);
+        if (!hierarchy || hierarchy->parent == kInvalidEntity || !world.IsAlive(hierarchy->parent))
+            return local;
         return DecomposeTransformMatrix(BuildWorldTransformMatrixWith(world, entity, local, findLocal, 0));
     }
 

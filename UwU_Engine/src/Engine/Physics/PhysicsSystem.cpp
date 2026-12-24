@@ -12,33 +12,11 @@ namespace UwU_Engine
 {
     namespace
     {
-        Vector3 ScaleOf(const TransformComponent& transform)
-        {
-            return {
-                std::abs(transform.scaleX),
-                std::abs(transform.scaleY),
-                std::abs(transform.scaleZ)
-            };
-        }
-
         void Translate(TransformComponent& transform, const Vector3& delta)
         {
             transform.x += delta.x;
             transform.y += delta.y;
             transform.z += delta.z;
-        }
-
-        Matrix4 RotationOf(const TransformComponent& transform)
-        {
-            return RotationMatrix(
-                transform.rotationX,
-                transform.rotationY,
-                transform.rotationZ);
-        }
-
-        Vector3 RotateVector(const Vector3& value, const Matrix4& rotation)
-        {
-            return TransformDirection(rotation, value);
         }
 
         Vector3 AxisOf(const Matrix4& rotation, int column)
@@ -48,16 +26,6 @@ namespace UwU_Engine
                 rotation[column][1],
                 rotation[column][2]
                 });
-        }
-
-        Vector3 BoxHalfExtentsOf(const TransformComponent& transform, const ColliderComponent& collider)
-        {
-            const Vector3 scale = ScaleOf(transform);
-            return {
-                collider.halfExtents.x * scale.x,
-                collider.halfExtents.y * scale.y,
-                collider.halfExtents.z * scale.z
-            };
         }
 
         Vector3 RotatedHalfExtents(const Vector3& half, const Matrix4& rotation)
@@ -199,14 +167,15 @@ namespace UwU_Engine
             {
                 auto& object = m_objects[i];
                 const auto& t = object.worldTransform;
-                const bool aligned = t.rotationX == 0 && t.rotationY == 0 && t.rotationZ == 0;
-                const Matrix4 rotation = aligned ? Matrix4{ 1.0f } : RotationOf(t);
-                const Vector3 center = Vector3{ t.x, t.y, t.z } + RotateVector(object.collider.offset * ScaleOf(t), rotation);
+                const Vector3 scale = glm::abs(t.scale);
+                const bool aligned = t.rotation == Vector3{ 0.0f };
+                const Matrix4 rotation = aligned ? Matrix4{ 1.0f } : RotationMatrix(t.rotation);
+                const Vector3 center = t.position + TransformDirection(rotation, object.collider.offset * t.scale);
                 if (object.collider.type == ColliderType::Sphere)
                     object.bounds = { center, Vector3{ ComputeWorldSphereRadius(t, object.collider) } };
                 else
                 {
-                    object.boxHalf = BoxHalfExtentsOf(t, object.collider);
+                    object.boxHalf = object.collider.halfExtents * scale;
                     object.bounds = { center, RotatedHalfExtents(object.boxHalf, rotation) };
                     for (int axis = 0; axis < 3; ++axis)
                         object.axes[axis] = AxisOf(rotation, axis);
@@ -425,7 +394,6 @@ namespace UwU_Engine
 
     Aabb PhysicsSystem::ComputeWorldAabb(const TransformComponent& transform, const ColliderComponent& collider)
     {
-        const Vector3 scale = ScaleOf(transform);
         const Vector3 center = ComputeWorldCenter(transform, collider);
 
         if (collider.type == ColliderType::Sphere)
@@ -434,36 +402,21 @@ namespace UwU_Engine
             return Aabb{ center, Vector3{ radius, radius, radius } };
         }
 
-        const Vector3 localHalf{
-            collider.halfExtents.x * scale.x,
-            collider.halfExtents.y * scale.y,
-            collider.halfExtents.z * scale.z
-        };
-
-        const Matrix4 rotation = RotationOf(transform);
+        const Vector3 localHalf = collider.halfExtents * glm::abs(transform.scale);
+        const Matrix4 rotation = RotationMatrix(transform.rotation);
 
         return { center, RotatedHalfExtents(localHalf, rotation) };
     }
 
     Vector3 PhysicsSystem::ComputeWorldCenter(const TransformComponent& transform, const ColliderComponent& collider)
     {
-        const Vector3 scale = ScaleOf(transform);
-        const Vector3 scaledOffset{
-            collider.offset.x * scale.x,
-            collider.offset.y * scale.y,
-            collider.offset.z * scale.z
-        };
-        const Vector3 rotatedOffset = RotateVector(scaledOffset, RotationOf(transform));
-        return {
-            transform.x + rotatedOffset.x,
-            transform.y + rotatedOffset.y,
-            transform.z + rotatedOffset.z
-        };
+        const Vector3 scaledOffset = collider.offset * transform.scale;
+        return transform.position + TransformDirection(RotationMatrix(transform.rotation), scaledOffset);
     }
 
     float PhysicsSystem::ComputeWorldSphereRadius(const TransformComponent& transform, const ColliderComponent& collider)
     {
-        const Vector3 scale = ScaleOf(transform);
+        const Vector3 scale = glm::abs(transform.scale);
         const float maxScale = (std::max)(scale.x, (std::max)(scale.y, scale.z));
         return collider.radius * maxScale;
     }

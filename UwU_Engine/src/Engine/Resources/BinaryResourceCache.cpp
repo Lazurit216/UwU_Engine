@@ -7,7 +7,9 @@ namespace UwU_Engine
     {
         constexpr std::array<char, 8> kMeshMagic = { 'U', 'W', 'U', 'M', 'E', 'S', 'H', '1' };
         constexpr std::array<char, 8> kTextureMagic = { 'U', 'W', 'U', 'T', 'E', 'X', '0', '1' };
-        constexpr uint32_t kVersion = 1;
+        // Version 1 mesh positions were irreversibly centered at the AABB midpoint.
+        constexpr uint32_t kMeshVersion = 2;
+        constexpr uint32_t kTextureVersion = 1;
 
         template<typename T>
         bool WritePod(std::ofstream& file, const T& value)
@@ -108,7 +110,7 @@ namespace UwU_Engine
         }
 
         uint32_t version = 0;
-        if (!ReadPod(file, version) || version != kVersion)
+        if (!ReadPod(file, version) || version != kMeshVersion)
         {
             error = "unsupported mesh binary version";
             return false;
@@ -119,7 +121,8 @@ namespace UwU_Engine
 
         uint64_t vertexCount = 0;
         uint64_t indexCount = 0;
-        if (!ReadPod(file, vertexCount) || !ReadPod(file, indexCount))
+        if (!ReadPod(file, vertexCount) || !ReadPod(file, indexCount)
+            || !ReadPod(file, asset.mesh.boundsCenter))
         {
             error = "invalid mesh binary counts";
             return false;
@@ -176,9 +179,10 @@ namespace UwU_Engine
         const uint64_t indexCount = static_cast<uint64_t>(asset.mesh.indices.size());
 
         if (!WriteMagic(file, kMeshMagic)
-            || !WritePod(file, kVersion)
+            || !WritePod(file, kMeshVersion)
             || !WritePod(file, vertexCount)
-            || !WritePod(file, indexCount))
+            || !WritePod(file, indexCount)
+            || !WritePod(file, asset.mesh.boundsCenter))
         {
             error = "cannot write mesh binary header";
             return false;
@@ -231,7 +235,7 @@ namespace UwU_Engine
         TextureAsset asset;
 
         if (!ReadPod(file, version)
-            || version != kVersion
+            || version != kTextureVersion
             || !ReadPod(file, asset.texture.width)
             || !ReadPod(file, asset.texture.height)
             || !ReadPod(file, asset.texture.channels)
@@ -272,7 +276,7 @@ namespace UwU_Engine
 
         const uint64_t pixelCount = static_cast<uint64_t>(asset.texture.pixels.size());
         if (!WriteMagic(file, kTextureMagic)
-            || !WritePod(file, kVersion)
+            || !WritePod(file, kTextureVersion)
             || !WritePod(file, asset.texture.width)
             || !WritePod(file, asset.texture.height)
             || !WritePod(file, asset.texture.channels)

@@ -84,19 +84,17 @@ namespace UwU_Engine
         const Vector3 center = PhysicsSystem::ComputeWorldCenter(transform, collider);
 
         ObjectTransform objectTransform;
-        objectTransform.x = center.x;
-        objectTransform.y = center.y;
-        objectTransform.z = center.z;
+        auto& world = objectTransform.world;
+        world = glm::translate(world, center);
         if (collider.type == ColliderType::Sphere)
-            objectTransform.scale = PhysicsSystem::ComputeWorldSphereRadius(transform, collider);
+        {
+            const float radius = PhysicsSystem::ComputeWorldSphereRadius(transform, collider);
+            world = glm::scale(world, Vector3{ radius });
+        }
         else
         {
-            objectTransform.scaleX = collider.halfExtents.x * std::abs(transform.scaleX);
-            objectTransform.scaleY = collider.halfExtents.y * std::abs(transform.scaleY);
-            objectTransform.scaleZ = collider.halfExtents.z * std::abs(transform.scaleZ);
-            objectTransform.rotationX = transform.rotationX;
-            objectTransform.rotationY = transform.rotationY;
-            objectTransform.rotationZ = transform.rotationZ;
+            const Vector3 half = collider.halfExtents * glm::abs(transform.scale);
+            world = glm::scale(world * RotationMatrix(transform.rotation), half);
         }
 
         if (camera.enabled)

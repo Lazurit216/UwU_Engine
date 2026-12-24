@@ -57,6 +57,11 @@ namespace UwU_Engine
             catch (const std::exception& e) { result.error = e.what(); }
         }
 
+        sol::table WriteVector(sol::state& lua, const Vector3& value)
+        {
+            return lua.create_table_with("x", value.x, "y", value.y, "z", value.z);
+        }
+
         Vector3 ReadVector(sol::table value)
         {
             Vector3 p{value.get<float>("x"), value.get<float>("y"), value.get<float>("z")};
@@ -154,7 +159,7 @@ namespace UwU_Engine
                 auto& lua = active->lua;
                 auto* t = Alive(h) ? world->GetComponent<TransformComponent>(h.id) : nullptr;
                 if (!t) return sol::make_object(lua, sol::nil);
-                return lua.create_table_with("x", t->x, "y", t->y, "z", t->z);
+                return WriteVector(lua, t->position);
             });
             ctx.set_function("set_position", [this](Handle h, sol::table position) {
                 auto* t = Alive(h) ? world->GetComponent<TransformComponent>(h.id) : nullptr;
@@ -167,13 +172,12 @@ namespace UwU_Engine
                 auto& lua = active->lua;
                 const auto* t = Alive(h) ? world->GetComponent<TransformComponent>(h.id) : nullptr;
                 if (!t) return sol::make_object(lua, sol::nil);
-                return lua.create_table_with("x", t->rotationX, "y", t->rotationY, "z", t->rotationZ);
+                return WriteVector(lua, t->rotation);
             });
             ctx.set_function("set_rotation", [this](Handle h, sol::table rotation) {
                 auto* t = Alive(h) ? world->GetComponent<TransformComponent>(h.id) : nullptr;
                 if (!t) return false;
-                const auto r = ReadVector(rotation);
-                t->rotationX = r.x; t->rotationY = r.y; t->rotationZ = r.z;
+                t->rotation = ReadVector(rotation);
                 return true;
             });
             ctx.set_function("add_velocity", [this](Handle h, sol::table delta) {
@@ -206,6 +210,10 @@ namespace UwU_Engine
                     return false;
                 controller->jumpRequested = true;
                 return true;
+            });
+            ctx.set_function("mouse_delta", [this]() {
+                return std::make_tuple(input ? input->GetLookDeltaX() : 0.f,
+                                       input ? input->GetLookDeltaY() : 0.f);
             });
             ctx.set_function("input_down", [this](const std::string& action) {
                 return input && input->IsActionDown(action);

@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "entities": [
+    {
+      "id": 1,
+      "tag": { "name": "Steel ball" },
+      "transform": { "scaleX": 0.26, "scaleY": 0.26, "scaleZ": 0.26 },
+      "meshRenderer": {
+        "primitive": "CustomMesh",
+        "meshPath": "Assets/Models/Steel ball/SteelBall.obj",
+        "materialPath": "Assets/Materials/SteelBall.material.json"
+      }
+    }
+  ]
+}

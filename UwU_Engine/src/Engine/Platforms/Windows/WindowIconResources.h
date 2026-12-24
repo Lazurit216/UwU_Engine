@@ -1,0 +1,6 @@
+#pragma once
+
+#define UWU_ICON_EXE 1
+#define UWU_ICON_CAPTION 101
+#define UWU_ICON_TASKBAR 102
+#define UWU_ICON_SHORTCUT 103

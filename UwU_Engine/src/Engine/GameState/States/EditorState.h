@@ -51,6 +51,9 @@ namespace UwU_Engine
         void DrawMaterialEditor(MeshRendererComponent& mesh);
         std::array<char, 96> m_instanceName{};
         std::string m_materialEditorError;
+        std::array<float, 4> m_materialDraft{};
+        unsigned int m_materialDraftId = 0;
+        int m_materialDraftFrame = -2;
         void SetMaterialResourcePath(MeshRendererComponent& mesh, const std::filesystem::path& path);
         void SetEntityParent(World& world, EntityId entity, EntityId parent);
         void RemoveHierarchyComponent(World& world, EntityId entity);
@@ -122,6 +125,7 @@ namespace UwU_Engine
         int m_gizmoOperation = 0;
         int m_gizmoMode = 0;
         bool m_gizmoSnap = false;
+        float m_rotationSnapDegrees = 15.0f;
         float m_gizmoSnapValues[3] = { 0.1f, 0.1f, 0.1f };
         float m_lastFrameTimeMs = 0.0f;
         float m_averageFps = 0.0f;

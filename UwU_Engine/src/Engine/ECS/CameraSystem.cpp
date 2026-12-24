@@ -10,10 +10,7 @@ namespace UwU_Engine
     {
         Vector3 TransformDirection(const TransformComponent& transform, const Vector3& direction)
         {
-            const Matrix4 rotation = RotationMatrix(
-                transform.rotationX,
-                transform.rotationY,
-                transform.rotationZ);
+            const Matrix4 rotation = RotationMatrix(transform.rotation);
             return Normalize(UwU_Engine::TransformDirection(rotation, direction));
         }
     }

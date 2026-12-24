@@ -4,6 +4,13 @@
 
 namespace UwU_Engine
 {
+    class UWU_API WindowFocusLostEvent : public Event
+    {
+    public:
+        EventType GetType() const override { return EventType::WindowFocusLost; }
+        const char* GetName() const override { return "WindowFocusLostEvent"; }
+    };
+
     class UWU_API WindowCloseEvent : public Event
     {
     public:

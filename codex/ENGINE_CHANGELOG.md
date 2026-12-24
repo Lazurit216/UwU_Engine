@@ -223,3 +223,87 @@
 - Затронуто: GameState/States/EditorState.cpp и EditorState.h, README.md.
 - Проверка: Sandbox Release x64 в build/MeshCheck собран, git diff --check прошёл. В превью RenderDoc для pbr_studio видны две стрелки от общей позиции источников, голубая влево и тёплая вниз вправо. На кадре без интерфейса гизмо отсутствует. Превью сохранены в build/LightGizmo-edit.png и build/LightGizmo-clean.png.
 - Ограничения: отдельно не проверялись перспектива, переключение Play, выделение источника и направление вдоль оси камеры. Значки источников с одинаковыми координатами совпадают.
+
+## 2026-12-24 15:34 (Europe/Moscow) — Перетаскивание числовых полей
+
+- Изменения: клик открывает текстовый ввод в полях Drag, горизонтальное перетаскивание меняет параметры материалов с сохранением по завершении правки.
+- Затронуто: ImGuiLayer.cpp, EditorState.cpp и EditorState.h.
+- Проверка: Sandbox Release x64 собран в build/MeshCheck.
+- Ограничения: взаимодействие мышью в редакторе вручную не проверялось.
+
+## 2026-12-24 16:39 (Europe/Moscow) — Вывод DLL движка в Sandbox
+
+- Изменения: линковщик создаёт UwU_Engine.dll сразу рядом с Sandbox.exe. Убрано копирование DLL после сборки.
+- Затронуто: UwU_Engine/CMakeLists.txt.
+- Проверка: Sandbox Release x64 собран в build/MeshCheck, единственная DLL движка находится в Sandbox. В Release-x64-Tracy удалён идентичный дубликат.
+- Ограничения: Debug и Tracy не пересобирались.
+
+## 2026-12-24 18:48 (Europe/Moscow) — Выбор DLL Assimp по конфигурации
+
+- Изменения: в Sandbox копируется версия Assimp, соответствующая линковке. Для Debug выбирается mtd, для остальных конфигураций mt.
+- Затронуто: UwU_Engine/CMakeLists.txt.
+- Проверка: сборка Sandbox Release x64 в build/MeshCheck прошла, из DLL Assimp присутствует только assimp-vc143-mt.dll.
+- Ограничения: для Debug и Tracy проверены команды в сгенерированных проектах без сборки.
+
+## 2026-12-24 18:57 (Europe/Moscow) — Векторные свойства TransformComponent
+
+- Изменения: публичные свойства position, scale и rotation возвращают Vector3 из существующих полей. Вращение представлено углами Эйлера в радианах. Убраны локальные функции чтения трансформации, камера и редактор используют общую матрицу вида.
+- Затронуто: ECS, Math, AudioSystem, PhysicsSystem, PhysicsDebugRenderSystem, EditorState и ScriptSystem.
+- Проверка: Sandbox Release x64 собран в build/MeshCheck, git diff --check прошёл.
+- Ограничения: синтаксис свойств использует расширение MSVC __declspec(property). Сцену и симуляцию не запускали.
+
+## 2026-12-24 22:22 (Europe/Moscow) — Audio Arena, бесконечная оборона за крысу
+
+- Изменения: камера свободно вращается мышью в Play, A/D поворачивают крысу, пробел выпускает стальной шар. Скорость полёта и вращения настраиваются отдельно. Враги приходят волнами, выдерживают два попадания, погибают от третьего или после одной атаки. Подключены музыка и пять эффектов. Для тела и глаз Кнаклза подготовлена игровая копия модели с общим атласом.
+- Затронуто: Sandbox/src/Assets/Scenes/audio_arena.json, Scripts/{audio_arena,rat_camera,knuckles}.lua, Prefabs/{audio_target,steel_ball}.json, Models/Knuckles, Materials, Shaders/ArenaFloor.hlsl и Sandbox/src/controls_config.json. В UwU_Engine/src/Engine изменены Events, Platforms/Windows/Win32Window.cpp, Input и Scripting/ScriptSystem.cpp для относительного ввода мыши. ECS/RenderResourceBinder.h и GameState/States/LoadingState.cpp учитывают явный материал при устаревшем пути из FBX.
+- Проверка: Build Debug.bat собрал Debug x64. Tools/AudioArenaCheck.bat через DLL загрузил модели и текстуры, скомпилировал шейдеры, проверил камеру, направление и вращение шара, три попадания, пятую волну и поражение. В офлайн-режиме 69 аудиозапросов, 0 ошибок, 0 отказов. В build/AudioArena-check.log получен ARENA PASS. git diff --check прошёл.
+- Ограничения: не проверялись визуальный результат в окне Sandbox, физическая мышь у края экрана и громкость на аудиоустройстве. Утилиты в Tools/ локальные, каталог исключён из Git.
+
+## 2026-12-24 22:48 (Europe/Moscow) — Вращение Transform и градусы в инспекторе
+
+- Изменения: ввод углов и шаг Rotate в градусах, в C++ доступно свойство rotationDegrees. Файлы сцен, префабы и Lua сохранили радианы. Рендер передаёт мировую матрицу целиком через ObjectTransform::world вместо повторного вращения в порядке DirectX. Гизмо учитывает родителя, сохраняет соседние углы и знак масштаба. Исправлены камера в иерархии, границы видимости, смещение коллайдера при отражении и перекрытие звука повёрнутыми стенами.
+- Затронуто: UwU_Engine/src/Engine/Math/Math.h, ECS/{Components,TransformHierarchy,RenderSystem,CameraView}, Renderer/IDrawable.h, Assets/DX12Apps/DX12Triangle.cpp, GameState/States/EditorState, Scripting/ScriptSystem.cpp, Physics/{PhysicsSystem,PhysicsDebugRenderSystem}.cpp, Audio/AudioSystem.cpp и README.md.
+- Проверка: Debug x64 движка и Sandbox собран. Tools/RotationCheck.bat выдал ROTATION PASS для углов крысы от 0° до 450°, отрицательного масштаба, дочерней камеры, отсечения, соответствия матриц DirectX и физики и сохранения сцены. git diff --check прошёл.
+- Ограничения: тест с подменным рендерером не проверяет интерактивное гизмо, вывод на GPU и звук. После предупреждения о незапущенном загрузчике очищен путь к ненужному шейдеру в тестовой сетке, повторного прогона не было. При сдвиге от неравномерного масштаба родителя физика использует ортогональное приближение. Внешним клиентам ObjectTransform нужно перейти на world и пересобраться.
+
+## 2026-12-24 23:18 (Europe/Moscow) — Исходный Origin модели и Auto Center на объекте
+
+- Изменения: импорт сохраняет локальный ноль и прежний размер модели. У составной модели точкой отсчёта служит общий узел геометрии, дочерние преобразования и повторные экземпляры учитываются. Кэш .uwumesh обновлён до v2, версия текстур прежняя. Необязательный Mesh Renderer → Auto Center сдвигает только отрисовку конкретного объекта, сохраняется в сценах и префабах. Подстроены положение крысы, выстрел, дистанция атаки и камера арены, позиции Shiba и смещение коллайдера в тестовой сцене.
+- Затронуто: UwU_Engine/src/Engine/Resources/{MeshLoader,BinaryResourceCache}.cpp, Renderer/IDrawable.h, ECS/{Components.h,RenderSystem.h,SceneSerializer.cpp}, GameState/States/EditorState.cpp, Sandbox/src/Assets/Scenes/{audio_arena,scene_test}.json, Scripts/{audio_arena,rat_camera}.lua и README.md.
+- Проверка: Debug x64 собран. Tools/AudioArenaCheck.bat с Tools/MeshOriginCheck.h загрузил FBX и OBJ, проверил общий узел и два экземпляра в glTF, замену старых кэшей и чтение v2, независимые флажки и сохранение сцены и префаба. У крысы низ Y ≈ 0, нос Z ≈ 0,676. В build/MeshOrigin-check.log получены ORIGIN PASS и ARENA PASS, игра дошла до пятой волны.
+- Ограничения: вид сцены и работа флажка мышью в окне редактора не проверялись. OBJ использует ноль файла. Отдельные точки вращения деталей после объединения в один Mesh Renderer недоступны. Локальные проверки в Tools/ исключены из Git.
+
+## 2026-12-24 23:34 (Europe/Moscow) — Темы ImGui в редакторе
+
+- Изменения: верхнее меню Theme переключает темы Amethyst, Dark, Light и Classic. При запуске применяется Amethyst. Редактор загружает дополнительные Lua-темы из Assets/EditorThemes и применяет выбранный стиль перед началом следующего кадра.
+- Затронуто: Editor/ImGuiThemes, Editor/ImGuiLayer, Application, StateContext, EditorState, SandboxApp, Sandbox/src/Assets/EditorThemes/Amethyst.lua и README.md.
+- Проверка: после обновления проекта CMake собран Debug x64. Проверены 18 параметров стиля и 41 цвет по именам в коде, хеш Lua-файла в сборке совпал с исходником.
+- Ограничения: переключение тем мышью в окне редактора не проверялось. Скрипты читаются при запуске. При отсутствии рабочей версии Amethyst применяется Dark.
+
+## 2026-12-24 23:44 (Europe/Moscow) — Иконка Sandbox.exe
+
+- Изменения: CMake подключает корневой файл UwU_Engine_icon.ico как ресурс Windows для Sandbox.exe.
+- Затронуто: Sandbox/CMakeLists.txt и Sandbox/src/Sandbox.rc.
+- Проверка: собран Debug x64. Windows извлекает иконку из EXE, все 1 изображений из исходного ICO найдены в бинарнике.
+- Ограничения: Release отдельно не собирался.
+
+## 2026-12-24 23:51 (Europe/Moscow) — Выходное имя UwU Engine.exe
+
+- Изменения: для цели CMake Sandbox задано выходное имя UwU Engine.exe. Обновлены пути и сообщения в скриптах сборки, коде и документации.
+- Затронуто: Sandbox/CMakeLists.txt, четыре Build-скрипта, SandboxApp.cpp, EditorState.cpp, README.md, AUDIO_SYSTEM.md, GAME_BUILD.md и PLANS.md.
+- Проверка: собран Debug x64, иконка найдена в новом EXE. Поиск по актуальным файлам проекта не находит старого имени.
+- Ограничения: Release отдельно не собирался. Предыдущие сборки в других папках сохраняют свои имена.
+
+## 2026-12-25 00:00 (Europe/Moscow) — Раздельные иконки Windows
+
+- Изменения: отдельные группы ICO для Проводника, заголовка окна, панели задач и ярлыка. Win32 загружает малую и большую иконки по системным размерам и задаёт панели задач ресурс для закрепления. В README добавлены рекомендуемые размеры и способ выбора иконки ярлыка.
+- Затронуто: Sandbox/src/Sandbox.rc, Win32Window, WindowIconResources.h, UwU_Engine/CMakeLists.txt и README.md.
+- Проверка: собран Debug x64. Из EXE через Win32 LoadImage загружены все четыре группы.
+- Ограничения: визуальная проверка окна и панели задач не завершилась. При запуске Debug сработал assert ImGui ImFontFlags_ImplicitRefSize. Release отдельно не собирался.
+
+## 2026-12-25 00:40 (Europe/Moscow) — Цвет кнопок редактора
+
+- Кнопки Play/Edit и Add Component используют стандартные цвета текущей темы ImGui.
+- Изменён UwU_Engine/src/Engine/GameState/States/EditorState.cpp.
+- git diff --check для EditorState.cpp прошёл. Вызовы ImGui::Button проверены по коду.
+- Сборка и визуальная проверка не выполнялись.

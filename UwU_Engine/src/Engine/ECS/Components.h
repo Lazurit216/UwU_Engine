@@ -3,6 +3,7 @@
 #include "Engine/Core.h"
 #include "Engine/Audio/AudioSystem.h"
 #include "Engine/ECS/Entity.h"
+#include "Engine/Math/Math.h"
 #include "Engine/Physics/PhysicsTypes.h"
 #include "Engine/Renderer/IDrawable.h"
 #include "Engine/Resources/Resource.h"
@@ -25,6 +26,23 @@ namespace UwU_Engine
         float rotationX = 0.0f;
         float rotationY = 0.0f;
         float rotationZ = 0.0f;
+
+        [[nodiscard]] Vector3 GetPosition() const noexcept { return { x, y, z }; }
+        [[nodiscard]] Vector3 GetScale() const noexcept { return { scaleX, scaleY, scaleZ }; }
+        [[nodiscard]] Vector3 GetRotation() const noexcept { return { rotationX, rotationY, rotationZ }; }
+        void SetRotation(const Vector3& radians) noexcept
+        {
+            rotationX = radians.x;
+            rotationY = radians.y;
+            rotationZ = radians.z;
+        }
+        [[nodiscard]] Vector3 GetRotationDegrees() const noexcept { return glm::degrees(GetRotation()); }
+        void SetRotationDegrees(const Vector3& degrees) noexcept { SetRotation(glm::radians(degrees)); }
+
+        __declspec(property(get = GetPosition)) Vector3 position;
+        __declspec(property(get = GetScale)) Vector3 scale;
+        __declspec(property(get = GetRotation, put = SetRotation)) Vector3 rotation; // Euler angles in radians (X, Y, Z).
+        __declspec(property(get = GetRotationDegrees, put = SetRotationDegrees)) Vector3 rotationDegrees;
     };
 
     struct AudioSourceComponent : AudioPlayParams
@@ -50,6 +68,15 @@ namespace UwU_Engine
         MaterialDesc material;
         std::string meshResourcePath;
         std::string materialResourcePath;
+        bool autoCenter = false;
+
+        // Only the visual instance moves. The asset, transform, children and
+        // collider retain their original coordinates.
+        [[nodiscard]] Matrix4 ApplyMeshOrigin(const Matrix4& world) const
+        {
+            return autoCenter && !meshResourcePath.empty()
+                ? glm::translate(world, -mesh.boundsCenter) : world;
+        }
 
         std::shared_ptr<Resource<MeshAsset>> meshResource;
         std::shared_ptr<Resource<TextureAsset>> textureResource;
@@ -95,6 +122,7 @@ namespace UwU_Engine
             material = std::move(other.material);
             meshResourcePath = std::move(other.meshResourcePath);
             materialResourcePath = std::move(other.materialResourcePath);
+            autoCenter = other.autoCenter;
             meshResource = std::move(other.meshResource);
             textureResource = std::move(other.textureResource);
             shaderResource = std::move(other.shaderResource);

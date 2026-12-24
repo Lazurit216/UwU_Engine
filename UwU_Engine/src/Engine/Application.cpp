@@ -201,7 +201,7 @@ namespace UwU_Engine
 		if (idx == 0)
 		{
 			UWU_PROFILE_ZONE("State render");
-			StateContext sCtx{ ctx.renderer.get(), &ctx.input, &m_jobSystem };
+			StateContext sCtx{ ctx.renderer.get(), &ctx.input, &m_jobSystem, m_imguiLayer.get() };
 			m_stateManager.Render(sCtx);
 		}
 
@@ -292,7 +292,7 @@ namespace UwU_Engine
 		}
 
 		m_imguiLayer = std::make_unique<ImGuiLayer>();
-		if (!m_imguiLayer->Init(m_contexts[0].window->GetNativeHandle(), *dx12Renderer))
+		if (!m_imguiLayer->Init(m_contexts[0].window->GetNativeHandle(), *dx12Renderer, m_editorThemesDirectory))
 		{
 			UWU_ENGINE_WARN("[ImGui] Layer disabled after init failure");
 			m_imguiLayer.reset();

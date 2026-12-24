@@ -1,7 +1,6 @@
 #include "uwupch.h"
 #include "AudioInternal.h"
 #include "Engine/ECS/TransformHierarchy.h"
-#include "Engine/Physics/PhysicsSystem.h"
 #ifdef TRACY_ENABLE
 #include <tracy/Tracy.hpp>
 #endif
@@ -10,8 +9,19 @@ namespace UwU_Engine
 {
     namespace
     {
-        bool Intersects(Vector3 start, Vector3 end, const Aabb& box)
+        struct Wall
         {
+            EntityId entity;
+            Matrix4 worldToLocal;
+            Aabb bounds;
+        };
+
+        bool Intersects(const Vector3& ear, const Vector3& source, const Wall& wall)
+        {
+            // Test the segment in collider space, where the box is axis-aligned.
+            const Vector3 start{ wall.worldToLocal * Vector4{ ear, 1.0f } };
+            const Vector3 end{ wall.worldToLocal * Vector4{ source, 1.0f } };
+            const auto& box = wall.bounds;
             float nearT = 0, farT = 1;
             const auto lo = box.Min(), hi = box.Max(), d = end - start;
             for (int i = 0; i < 3; ++i)
@@ -34,7 +44,6 @@ namespace UwU_Engine
             return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
         }
 
-        Vector3 Position(const TransformComponent& t) { return {t.x, t.y, t.z}; }
     }
 
     struct AudioSystem::Impl
@@ -45,7 +54,7 @@ namespace UwU_Engine
         std::unique_ptr<Audio::Graph> graph;
         std::vector<std::shared_ptr<Audio::Buffer>> buffers;
         std::unordered_set<EntityId> seen;
-        std::vector<std::pair<EntityId, Aabb>> walls;
+        std::vector<Wall> walls;
         AudioStats stats;
         AudioHandle next = 1;
         float music = 0.8f, sfx = 1, duck = 1, hold = 0, wallTimer = 0;
@@ -216,8 +225,8 @@ namespace UwU_Engine
             if (id)
             {
                 const auto t = BuildWorldTransform(*world, id, *world->GetComponent<TransformComponent>(id));
-                position = Position(t);
-                right = TransformDirection(RotationMatrix(t.rotationX, t.rotationY, t.rotationZ), Vector3{1,0,0});
+                position = t.position;
+                right = TransformDirection(RotationMatrix(t.rotation), Vector3{1,0,0});
                 if (!Finite(position) || !Finite(right)) return 0;
             }
             return id;
@@ -230,9 +239,9 @@ namespace UwU_Engine
                 [&](EntityId e, const ColliderComponent& c, const TransformComponent& local) {
                     const auto* body = world->GetComponent<RigidbodyComponent>(e);
                     if (c.type != ColliderType::Box || c.isTrigger || (body && !body->isStatic)) return;
-                    const auto t = BuildWorldTransform(*world, e, local);
-                    if (t.rotationX || t.rotationY || t.rotationZ) return;
-                    walls.emplace_back(e, PhysicsSystem::ComputeWorldAabb(t, c));
+                    const auto model = BuildWorldTransformMatrix(*world, e, local);
+                    if (std::abs(glm::determinant(model)) < 1e-12f) return;
+                    walls.push_back({ e, glm::inverse(model), { c.offset, c.halfExtents } });
                 });
         }
 
@@ -258,7 +267,7 @@ namespace UwU_Engine
                 if (v.owner)
                 {
                     const auto* t = world->GetComponent<TransformComponent>(v.owner);
-                    if (t) v.position = Position(BuildWorldTransform(*world, v.owner, *t));
+                    if (t) v.position = BuildWorldTransform(*world, v.owner, *t).position;
                     else if (v.params.spatial) { graph->Release(v); continue; }
                 }
                 float gain = v.params.volume, pan = 0;
@@ -278,7 +287,7 @@ namespace UwU_Engine
                         gain *= std::max(0.f, 1.f - distance / v.params.radius);
                         if (probe || !v.attached)
                             v.occluded = std::any_of(walls.begin(), walls.end(), [&](const auto& wall) {
-                                return wall.first != listener && wall.first != v.owner && Intersects(ear, v.position, wall.second);
+                                return wall.entity != listener && wall.entity != v.owner && Intersects(ear, v.position, wall);
                             });
                         if (v.occluded) gain *= 0.32f;
                     }

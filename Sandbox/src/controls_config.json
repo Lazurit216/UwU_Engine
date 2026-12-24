@@ -5,5 +5,8 @@
   "PlayerMoveBackward": "Down",
   "PlayerJump": "Space",
   "Pulse": "Space",
+  "RatTurnLeft": "A",
+  "RatTurnRight": "D",
+  "RatFire": "Space",
   "PushSphere": "F"
 }

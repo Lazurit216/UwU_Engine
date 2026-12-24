@@ -232,7 +232,7 @@ namespace UwU_Engine
                 {"directionalLight", {"direction","color","intensity"}},
                 {"audioSource", {"clip","bus","volume","radius","priority","spatial","loop","stream","autoPlay","duck"}},
                 {"transform", {"x","y","z","scaleX","scaleY","scaleZ","rotationX","rotationY","rotationZ"}},
-                {"meshRenderer", {"primitive","meshPath","texturePath","materialPath","shaderPath","color"}},
+                {"meshRenderer", {"primitive","meshPath","texturePath","materialPath","shaderPath","color","autoCenter"}},
                 {"camera", {"primary","orthographic","zoom","viewHalfWidth","viewHalfHeight","fovYRadians",
                     "nearPlane","farPlane","moveSpeed","zoomSpeed","rotateSpeed"}},
                 {"rigidbody", {"velocity","acceleration","mass","useGravity","isStatic","linearDamping"}},
@@ -241,7 +241,7 @@ namespace UwU_Engine
                 {"script", {"module","fields"}}
             };
             static const Keys strings{"name","primitive","meshPath","texturePath","materialPath","shaderPath","type","module","clip","bus"};
-            static const Keys flags{"primary","orthographic","useGravity","isStatic","isTrigger","active","spatial","loop","stream","autoPlay","duck"};
+            static const Keys flags{"primary","orthographic","useGravity","isStatic","isTrigger","active","spatial","loop","stream","autoPlay","duck","autoCenter"};
             static const Keys vectors{"color","direction","velocity","acceleration","halfExtents","offset"};
             auto numeric = [](const Json& n) { return n.is_number() && std::isfinite(n.get<float>()); };
             for (const auto& [component, values] : node.items())
@@ -361,6 +361,7 @@ namespace UwU_Engine
                     MeshRendererComponent{ MeshFactory::CreatePrimitive(primitive), std::move(material) });
                 component.meshResourcePath = meshPath;
                 component.materialResourcePath = materialPath;
+                component.autoCenter = ReadBool(*meshRenderer, "autoCenter", false);
             }
 
             if (const auto* a = FindMember(node, "audioSource"))
@@ -503,6 +504,7 @@ namespace UwU_Engine
                 node["meshRenderer"] = Json{
                     { "primitive", PrimitiveToString(mesh->embeddedPrimitive) },
                     { "meshPath", mesh->meshResourcePath },
+                    { "autoCenter", mesh->autoCenter },
                     { "materialPath", mesh->materialResourcePath },
                     { "shaderPath", NarrowPath(mesh->material.shaderPath) },
                     { "texturePath", mesh->textureFromMesh ? "" : mesh->material.texturePath },

@@ -7,8 +7,8 @@ CMakeCache.txt
 CMakeFiles/
 
 # Local RenderDoc runtime and captures
-/ExternalLibs/RenderDoc/renderdoc.dll
-*.rdc
+# /ExternalLibs/RenderDoc/renderdoc.dll
+# *.rdc
 
 # Third-party runtime binaries required for clean builds
 !ExternalLibs/Assimp/bin/

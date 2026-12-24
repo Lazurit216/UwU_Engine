@@ -1,0 +1,4 @@
+{
+  "parent": "Base.material.json",
+  "shaderPath": "../Shaders/ArenaFloor.hlsl"
+}

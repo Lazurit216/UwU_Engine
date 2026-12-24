@@ -9,6 +9,7 @@ namespace UwU_Engine
         m_prevMouseX = m_mouseX;
         m_prevMouseY = m_mouseY;
         m_mouseWheelDelta = 0.0f;
+        m_motionX = m_motionY = 0.f;
         m_keysPressed.clear();
         m_keysReleased.clear();
     }
@@ -51,10 +52,31 @@ namespace UwU_Engine
             if (idx >= 0 && idx < 3) m_mouseDown[idx] = false;
             break;
         }
+        case EventType::WindowFocusLost:
+            m_keysDown.clear();
+            m_keysPressed.clear();
+            for (auto& down : m_mouseDown) down = false;
+            m_motionX = m_motionY = 0.f;
+            m_resetCursor = true;
+            break;
+        case EventType::MouseMotion:
+        {
+            auto& motion = static_cast<MouseMotionEvent&>(e);
+            m_hasMotion = true;
+            m_motionX += motion.dx;
+            m_motionY += motion.dy;
+            break;
+        }
         case EventType::MouseMoved:
         {
             auto& me = static_cast<MouseMovedEvent&>(e);
             m_mouseX = me.GetX(); m_mouseY = me.GetY();
+            if (m_resetCursor)
+            {
+                m_prevMouseX = m_mouseX;
+                m_prevMouseY = m_mouseY;
+                m_resetCursor = false;
+            }
             break;
         }
         case EventType::MouseWheel:

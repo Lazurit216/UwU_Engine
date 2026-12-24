@@ -36,10 +36,11 @@ protected:
             }
             executable.resize(executable.size() * 2);
         }
-        // Visual Studio starts in Sandbox/src. Packaged runs use the files beside Sandbox.exe.
+        // Visual Studio starts in Sandbox/src. Packaged runs use the files beside UwU Engine.exe.
         fs::path base = fs::path(executable).parent_path();
         if (IsDebuggerPresent() && fs::is_regular_file("engine_config.json"))
             base = fs::current_path();
+        SetEditorThemesDirectory(base / "Assets/EditorThemes");
         const auto shaderPath = (base / "Assets/Shaders/Color.hlsl").wstring();
         const auto configPath = base / "engine_config.json";
         if (!m_cfg.Load(configPath.string())) return false;

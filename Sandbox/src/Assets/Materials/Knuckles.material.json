@@ -1,0 +1,6 @@
+{
+  "parent": "Base.material.json",
+  "shaderPath": "../Shaders/phong_test_light.hlsl",
+  "texturePath": "../Models/Knuckles/KnucklesAtlas.png",
+  "parameters": { "specularStrength": 0.1 }
+}

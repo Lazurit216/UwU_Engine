@@ -3,36 +3,14 @@
   "entities": [
     {
       "id": 1,
-      "tag": {
-        "name": "Wave target"
-      },
-      "transform": {
-        "scaleX": 0.32,
-        "scaleY": 0.32,
-        "scaleZ": 0.32
-      },
+      "tag": { "name": "Knuckles" },
+      "transform": { "scaleX": 1.6, "scaleY": 1.6, "scaleZ": 1.6 },
       "meshRenderer": {
-        "primitive": "Cube",
-        "color": [
-          1,
-          0.26,
-          0.12,
-          1
-        ]
+        "primitive": "CustomMesh",
+        "meshPath": "Assets/Models/Knuckles/KnucklesArena.obj",
+        "materialPath": "Assets/Materials/Knuckles.material.json"
       },
-      "script": {
-        "module": "Scripts/wave_target.lua",
-        "fields": {
-          "speed": 0.75,
-          "arrival": 0.14
-        }
-      },
-      "audioSource": {
-        "clip": "Audio/hum.wav",
-        "volume": 0.16,
-        "priority": 15,
-        "loop": true
-      }
+      "script": { "module": "Scripts/knuckles.lua", "fields": { "speed": 0.92 } }
     }
   ]
 }

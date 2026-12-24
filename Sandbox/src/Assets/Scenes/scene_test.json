@@ -81,7 +81,7 @@
       "id": 6,
       "script": { "module": "Scripts/player_controller.lua" },
       "tag": { "name": "Shiba model" },
-      "transform": { "x": -1.25, "y": -0.32, "z": -0.05, "rotationX": 0.0, "rotationY": 1.5708, "rotationZ": 0.0, "scaleX": 1.25, "scaleY": 1.25, "scaleZ": 1.25 },
+      "transform": { "x": -0.8815525, "y": -0.098296, "z": -0.05, "rotationX": 0.0, "rotationY": 1.5708, "rotationZ": 0.0, "scaleX": 1.25, "scaleY": 1.25, "scaleZ": 1.25 },
       "meshRenderer": {
         "primitive": "CustomMesh",
         "meshPath": "Assets\\Models\\Shiba\\Shiba.obj",
@@ -102,7 +102,7 @@
         "type": "Box",
         "halfExtents": [ 0.24, 0.36, 0.24 ],
         "radius": 0.5,
-        "offset": [ 0.0, 0.0, 0.0 ],
+        "offset": [ 0.0, -0.1773631, -0.294758 ],
         "isTrigger": false,
         "bounciness": 0.0,
         "friction": 0.35
@@ -115,7 +115,7 @@
     {
       "id": 7,
       "tag": { "name": "Static Shiba model" },
-      "transform": { "x": 1.10, "y": 0.10, "z": 0.55, "rotationX": 0.0, "rotationY": 1.5708, "rotationZ": 0.0, "scaleX": 0.75, "scaleY": 0.75, "scaleZ": 0.75 },
+      "transform": { "x": 1.321069, "y": 0.233022, "z": 0.55, "rotationX": 0.0, "rotationY": 1.5708, "rotationZ": 0.0, "scaleX": 0.75, "scaleY": 0.75, "scaleZ": 0.75 },
       "meshRenderer": {
         "primitive": "CustomMesh",
         "meshPath": "Assets\\Models\\Shiba\\Shiba.obj",

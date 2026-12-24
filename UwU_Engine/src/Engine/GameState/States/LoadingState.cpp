@@ -145,7 +145,10 @@ namespace UwU_Engine
             if (state == ResourceState::Loaded)
             {
                 const auto& material = resource->GetData().material;
-                if (material.hasDiffuseTexture)
+                // FBX files may refer to a texture on the artist's machine.
+                // The scene's material can provide a local replacement.
+                std::error_code ec;
+                if (material.hasDiffuseTexture && std::filesystem::is_regular_file(material.diffuseTexturePath, ec))
                     QueueTexture(material.diffuseTexturePath);
             }
             return state == ResourceState::Loaded || state == ResourceState::Failed;

@@ -4,6 +4,7 @@
 // they never need to see DX12Triangle or any command list.
 
 #include "Engine/Core.h"
+#include "Engine/Math/Math.h"
 #include <map>
 
 namespace UwU_Engine
@@ -11,17 +12,9 @@ namespace UwU_Engine
     // World transform. ECS systems may also attach a camera view-projection matrix.
     struct UWU_API ObjectTransform
     {
-        float x = 0.f;
-        float y = 0.f;
-        float z = 0.f;
-        float scale = 1.f;   // uniform scale      [ 0.1 ..  5.0]
-        float scaleX = 1.f;
-        float scaleY = 1.f;
-        float scaleZ = 1.f;
-        float rotation = 0.f;   // radians, CCW
-        float rotationX = 0.f;  // radians
-        float rotationY = 0.f;  // radians
-        float rotationZ = 0.f;  // radians
+        // Keep the entire parent * local matrix up to the GPU, including signed
+        // scales and any shear introduced by a non-uniformly scaled parent.
+        Matrix4 world{ 1.0f };
         bool useViewProjection = false;
         std::array<float, 16> viewProjection = {
             1.f, 0.f, 0.f, 0.f,
@@ -65,6 +58,7 @@ namespace UwU_Engine
         std::string sourcePath;
         std::vector<Vertex> vertices;
         std::vector<uint32_t> indices;
+        Vector3 boundsCenter{ 0.0f }; // Imported mesh, relative to the authored origin.
     };
 
     struct MaterialField

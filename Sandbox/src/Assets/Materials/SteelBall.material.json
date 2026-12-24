@@ -1,0 +1,6 @@
+{
+  "parent": "Base.material.json",
+  "shaderPath": "../Shaders/phong_test_light.hlsl",
+  "texturePath": "../Models/Steel ball/SteelBall_defuse.jpg",
+  "parameters": { "specularStrength": 1.25 }
+}

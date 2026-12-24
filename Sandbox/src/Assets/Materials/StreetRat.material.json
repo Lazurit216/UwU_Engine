@@ -1,0 +1,6 @@
+{
+  "parent": "Base.material.json",
+  "shaderPath": "../Shaders/phong_test_light.hlsl",
+  "texturePath": "../Models/rat/base_color_star.jpg",
+  "parameters": { "specularStrength": 0.06 }
+}

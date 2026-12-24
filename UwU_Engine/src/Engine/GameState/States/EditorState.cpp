@@ -1,8 +1,10 @@
 #include "uwupch.h"
 #include "EditorState.h"
 
+#include "Engine/ECS/CameraView.h"
 #include "Engine/ECS/RenderResourceBinder.h"
 #include "Engine/ECS/TransformHierarchy.h"
+#include "Engine/Editor/ImGuiLayer.h"
 #include "Engine/Events/KeyboardEvents.h"
 #include "Engine/Logger.h"
 #include "Engine/Profiling.h"
@@ -66,24 +68,6 @@ namespace UwU_Engine
         bool IsKeyboardEvent(EventType type)
         {
             return type == EventType::KeyPressed || type == EventType::KeyReleased;
-        }
-
-        Vector3 CameraForward(const TransformComponent& transform)
-        {
-            const Matrix4 rotation = RotationMatrix(
-                transform.rotationX,
-                transform.rotationY,
-                transform.rotationZ);
-            return Normalize(TransformDirection(rotation, Vector3{ 0.0f, 0.0f, 1.0f }));
-        }
-
-        Vector3 CameraUp(const TransformComponent& transform)
-        {
-            const Matrix4 rotation = RotationMatrix(
-                transform.rotationX,
-                transform.rotationY,
-                transform.rotationZ);
-            return Normalize(TransformDirection(rotation, Vector3{ 0.0f, 1.0f, 0.0f }));
         }
 
         void DrawLightGizmos(World& world, EntityId selected, const Matrix4& viewProjection,
@@ -499,6 +483,8 @@ namespace UwU_Engine
         }
 
         ImGui::MenuItem("Audio", nullptr, &m_showAudio);
+        if (ctx.imgui)
+            ctx.imgui->DrawThemeMenu();
         if (ImGui::BeginMenu("RenderDoc"))
         {
             auto* renderer = dynamic_cast<DX12Renderer*>(ctx.renderer);
@@ -512,7 +498,7 @@ namespace UwU_Engine
             if (ImGui::MenuItem("Capture next frame", nullptr, false, available && !renderer->capture.Busy()))
                 renderer->capture.Request(m_captureWithUI, m_captureName.data());
             if (!available)
-                ImGui::TextDisabled("RenderDoc is unavailable. Check for renderdoc.dll next to Sandbox.exe.");
+                ImGui::TextDisabled("RenderDoc is unavailable. Check for renderdoc.dll next to UwU Engine.exe.");
             else if (!renderer->capture.LastPath().empty())
                 ImGui::TextUnformatted(renderer->capture.LastPath().c_str());
             ImGui::EndMenu();
@@ -654,7 +640,7 @@ namespace UwU_Engine
         ImGui::Begin("Scene Playback", nullptr, overlayFlags);
 
         ImGui::BeginDisabled(!m_gameplayState->HasScene() || m_gameplayState->IsSceneLoading());
-        if (BlueButton(m_simulationEnabled ? "Edit" : "Play", ImVec2(64.0f, 0.0f)))
+        if (ImGui::Button(m_simulationEnabled ? "Edit" : "Play", ImVec2(64.0f, 0.0f)))
             TogglePlayMode();
         if (m_simulationEnabled)
         {
@@ -684,7 +670,11 @@ namespace UwU_Engine
         {
             ImGui::SameLine();
             ImGui::SetNextItemWidth(140.0f);
-            ImGui::DragFloat3("##SnapValues", m_gizmoSnapValues, 0.01f, 0.001f, 100.0f);
+            if (m_gizmoOperation == 1)
+                ImGui::DragFloat("##RotationSnap", &m_rotationSnapDegrees, 0.5f, 0.01f, 360.0f,
+                    "%.2f deg", ImGuiSliderFlags_AlwaysClamp);
+            else
+                ImGui::DragFloat3("##SnapValues", m_gizmoSnapValues, 0.01f, 0.001f, 100.0f);
         }
 
         ImGui::End();
@@ -712,20 +702,8 @@ namespace UwU_Engine
         if (sceneSize.x <= 1.0f || sceneSize.y <= 1.0f)
             return;
 
-        TransformComponent cameraTransform;
-        CameraComponent camera;
-        bool cameraFound = false;
-        world.ForEach<CameraComponent, TransformComponent>(
-            [&cameraTransform, &camera, &cameraFound](EntityId /*entity*/, CameraComponent& cameraComponent, TransformComponent& transform)
-            {
-                if (!cameraFound && cameraComponent.primary)
-                {
-                    cameraTransform = transform;
-                    camera = cameraComponent;
-                    cameraFound = true;
-                }
-            });
-        if (!cameraFound)
+        const auto camera = BuildCameraView(world, ctx.renderer);
+        if (!camera.enabled)
             return;
 
         ImGuiViewport* viewport = ImGui::GetMainViewport();
@@ -734,33 +712,8 @@ namespace UwU_Engine
             ? ImVec2(static_cast<float>(ctx.renderer->GetWidth()), static_cast<float>(ctx.renderer->GetHeight()))
             : viewport->Size;
 
-        const float aspect = renderSize.y > 0.0f ? renderSize.x / renderSize.y : 1.0f;
-        const float zoom = (std::max)(camera.zoom, 0.01f);
-        float halfWidth = (std::max)(camera.viewHalfWidth, 0.01f);
-        float halfHeight = (std::max)(camera.viewHalfHeight, 0.01f);
-        const float designAspect = halfWidth / halfHeight;
-        if (aspect >= designAspect)
-            halfWidth = halfHeight * aspect;
-        else
-            halfHeight = halfWidth / (std::max)(aspect, 0.01f);
-
-        halfWidth /= zoom;
-        halfHeight /= zoom;
-
-        const Vector3 eye{ cameraTransform.x, cameraTransform.y, cameraTransform.z };
-        const Matrix4 view = glm::lookAtLH(
-            eye,
-            eye + CameraForward(cameraTransform),
-            CameraUp(cameraTransform));
-        const Matrix4 projection = camera.orthographic
-            ? glm::orthoLH_ZO(-halfWidth, halfWidth, -halfHeight, halfHeight,
-                (std::max)(camera.nearPlane, 0.001f),
-                (std::max)(camera.farPlane, camera.nearPlane + 1.0f))
-            : glm::perspectiveLH_ZO(
-                camera.EffectiveFovY(),
-                aspect,
-                (std::max)(camera.nearPlane, 0.001f),
-                (std::max)(camera.farPlane, camera.nearPlane + 1.0f));
+        const Matrix4& view = camera.viewMatrix;
+        const Matrix4& projection = camera.projectionMatrix;
 
         if (!m_simulationEnabled)
             DrawLightGizmos(world, m_selectedEntity, projection * view, renderPos, renderSize, scenePos, sceneSize);
@@ -768,41 +721,52 @@ namespace UwU_Engine
         if (m_selectedEntity == kInvalidEntity || !world.IsAlive(m_selectedEntity)) return;
         auto* selectedTransform = world.GetComponent<TransformComponent>(m_selectedEntity);
         if (!selectedTransform) return;
-        Matrix4 model = BuildLocalTransformMatrix(*selectedTransform);
+        // Manipulate a rigid frame at the world pivot. Passing a scaled model
+        // through a rotation decomposition would lose mirrored scales and turns.
+        Matrix4 parent{ 1.0f }, parentRotation{ 1.0f };
+        const auto* hierarchy = world.GetComponent<HierarchyComponent>(m_selectedEntity);
+        if (hierarchy && hierarchy->parent != kInvalidEntity && world.IsAlive(hierarchy->parent))
+        {
+            if (const auto* t = world.GetComponent<TransformComponent>(hierarchy->parent))
+            {
+                parent = BuildWorldTransformMatrix(world, hierarchy->parent, *t);
+                if (std::abs(glm::determinant(parent)) < 1e-12f) return;
+                parentRotation = RotationMatrix(DecomposeTransformMatrix(parent).rotation);
+            }
+        }
+        Matrix4 model = parentRotation * RotationMatrix(selectedTransform->rotation);
+        model[3] = parent * Vector4{ selectedTransform->position, 1.0f };
+        if (m_gizmoOperation == 2)
+            model = glm::scale(model, glm::abs(selectedTransform->scale));
 
         ImGuizmo::SetDrawlist(ImGui::GetForegroundDrawList());
         ImGuizmo::SetRect(renderPos.x, renderPos.y, renderSize.x, renderSize.y);
-        ImGuizmo::SetOrthographic(camera.orthographic);
-        ImGuizmo::Manipulate(
-            glm::value_ptr(view),
-            glm::value_ptr(projection),
-            ToGizmoOperation(m_gizmoOperation),
-            m_gizmoMode == 0 ? ImGuizmo::LOCAL : ImGuizmo::WORLD,
-            glm::value_ptr(model),
-            nullptr,
-            m_gizmoSnap ? m_gizmoSnapValues : nullptr);
-
-        if (!ImGuizmo::IsUsing())
+        ImGuizmo::SetOrthographic(camera.camera.orthographic);
+        const float* snap = m_gizmoOperation == 1 ? &m_rotationSnapDegrees : m_gizmoSnapValues;
+        if (!ImGuizmo::Manipulate(
+                glm::value_ptr(view), glm::value_ptr(projection), ToGizmoOperation(m_gizmoOperation),
+                m_gizmoMode == 0 ? ImGuizmo::LOCAL : ImGuizmo::WORLD, glm::value_ptr(model),
+                nullptr, m_gizmoSnap ? snap : nullptr))
             return;
 
-        float translation[3] = {};
-        float rotationDegrees[3] = {};
-        float scale[3] = {};
-        ImGuizmo::DecomposeMatrixToComponents(
-            glm::value_ptr(model),
-            translation,
-            rotationDegrees,
-            scale);
-
-        selectedTransform->x = translation[0];
-        selectedTransform->y = translation[1];
-        selectedTransform->z = translation[2];
-        selectedTransform->rotationX = glm::radians(rotationDegrees[0]);
-        selectedTransform->rotationY = glm::radians(rotationDegrees[1]);
-        selectedTransform->rotationZ = glm::radians(rotationDegrees[2]);
-        selectedTransform->scaleX = scale[0];
-        selectedTransform->scaleY = scale[1];
-        selectedTransform->scaleZ = scale[2];
+        if (m_gizmoOperation == 0)
+        {
+            const Vector4 position = glm::inverse(parent) * model[3];
+            selectedTransform->x = position.x;
+            selectedTransform->y = position.y;
+            selectedTransform->z = position.z;
+        }
+        else if (m_gizmoOperation == 1)
+        {
+            const Matrix4 local = glm::transpose(parentRotation) * model;
+            selectedTransform->rotation = EulerAnglesXYZ(local, selectedTransform->rotation);
+        }
+        else
+        {
+            selectedTransform->scaleX = std::copysign(Length(Vector3{ model[0] }), selectedTransform->scaleX);
+            selectedTransform->scaleY = std::copysign(Length(Vector3{ model[1] }), selectedTransform->scaleY);
+            selectedTransform->scaleZ = std::copysign(Length(Vector3{ model[2] }), selectedTransform->scaleZ);
+        }
     }
 
     void EditorState::DrawHierarchy(World& world)
@@ -1117,6 +1081,12 @@ namespace UwU_Engine
                 DrawMaterialAssetPicker(*mesh);
                 if (mesh->meshResourcePath.empty())
                     DrawPrimitivePicker(*mesh);
+                else
+                {
+                    ImGui::Checkbox("Auto Center", &mesh->autoCenter);
+                    if (ImGui::IsItemHovered())
+                        ImGui::SetTooltip("Center the mesh bounds on this Transform. Off uses the file origin.\nColliders and children stay in place.");
+                }
                 // The material editor writes external assets immediately. Only edit local values in a draft.
                 if (!prefab) DrawMaterialEditor(*mesh);
                 else if (mesh->materialResourcePath.empty())
@@ -1280,7 +1250,10 @@ namespace UwU_Engine
 
         ImGui::DragFloat3(InspectorField("Position").c_str(), &transform.x, 0.01f);
         ImGui::DragFloat3(InspectorField("Scale").c_str(), &transform.scaleX, 0.01f, 0.001f, 100.0f);
-        ImGui::DragFloat3(InspectorField("Rotation").c_str(), &transform.rotationX, 0.01f);
+        auto degrees = transform.GetRotationDegrees();
+        if (ImGui::DragFloat3(InspectorField("Rotation (deg)").c_str(), glm::value_ptr(degrees),
+                0.5f, 0.0f, 0.0f, "%.2f"))
+            transform.SetRotationDegrees(degrees);
     }
 
     void EditorState::DrawComponentButtons(World& world, EntityId entity, bool prefab)
@@ -1288,7 +1261,7 @@ namespace UwU_Engine
         ImGui::Spacing();
         ImGui::Separator();
         ImGui::Spacing();
-        if (BlueButton("Add Component", ImVec2(-1, ImGui::GetFrameHeight() * 1.35f)))
+        if (ImGui::Button("Add Component", ImVec2(-1, ImGui::GetFrameHeight() * 1.35f)))
             ImGui::OpenPopup("AddComponentPopup");
 
         if (ImGui::BeginPopup("AddComponentPopup"))
@@ -1552,6 +1525,7 @@ namespace UwU_Engine
                 const auto& layout = mesh.drawable->GetMaterialLayout();
                 for (const auto& field : layout.fields)
                 {
+                    ImGui::PushID(mesh.materialResourcePath.c_str());
                     ImGui::PushID(field.name.c_str());
                     const bool color = field.name == "baseColor" && field.count == 4;
                     auto values = field.defaults;
@@ -1564,8 +1538,20 @@ namespace UwU_Engine
                         && it->second.size() == field.count)
                         std::copy(it->second.begin(), it->second.end(), values.begin());
                     const bool reset = InspectorFieldHeader(field.name.c_str(), "Inherit");
-                    const bool changed = ImGui::InputScalarN("##value", ImGuiDataType_Float,
-                        values.data(), field.count, nullptr, nullptr, "%.3f", ImGuiInputTextFlags_EnterReturnsTrue);
+                    // Keep the edit across frames without reloading the material during a drag.
+                    const auto id = ImGui::GetID("##value");
+                    const int frame = ImGui::GetFrameCount();
+                    if (m_materialDraftId == id && m_materialDraftFrame == frame - 1)
+                        values = m_materialDraft;
+                    ImGui::DragScalarN("##value", ImGuiDataType_Float, values.data(), field.count, 0.01f);
+                    if (ImGui::IsItemActive())
+                    {
+                        m_materialDraft = values;
+                        m_materialDraftId = id;
+                        m_materialDraftFrame = frame;
+                    }
+                    const bool changed = ImGui::IsItemDeactivatedAfterEdit();
+                    ImGui::PopID();
                     ImGui::PopID();
                     if (reset || changed)
                     {
@@ -1581,7 +1567,7 @@ namespace UwU_Engine
                             }
                             else doc["parameters"][field.name] = std::vector<float>(values.begin(), values.begin()+field.count);
                         });
-                        break;
+                        return;
                     }
                 }
                 if (!layout.textureName.empty() && ImGui::BeginCombo(InspectorField(layout.textureName.c_str()).c_str(),
@@ -1824,7 +1810,7 @@ namespace UwU_Engine
                             p.priority = 0;
                             p.duck = false;
                             p.volume = 0.008f;
-                            for (int i = 0; i < 64; ++i) audio.PlayOneShot(p, {t->x, t->y, t->z});
+                            for (int i = 0; i < 64; ++i) audio.PlayOneShot(p, t->position);
                             audio.Play(id);
                         }
                     }

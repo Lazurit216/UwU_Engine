@@ -1,28 +1,11 @@
 #include "uwupch.h"
 #include "CameraView.h"
+#include "Engine/ECS/TransformHierarchy.h"
 
 namespace UwU_Engine
 {
     namespace
     {
-        Vector3 CameraForward(const TransformComponent& transform)
-        {
-            const Matrix4 rotation = RotationMatrix(
-                transform.rotationX,
-                transform.rotationY,
-                transform.rotationZ);
-            return Normalize(TransformDirection(rotation, Vector3{ 0.0f, 0.0f, 1.0f }));
-        }
-
-        Vector3 CameraUp(const TransformComponent& transform)
-        {
-            const Matrix4 rotation = RotationMatrix(
-                transform.rotationX,
-                transform.rotationY,
-                transform.rotationZ);
-            return Normalize(TransformDirection(rotation, Vector3{ 0.0f, 1.0f, 0.0f }));
-        }
-
         void CopyMatrixToRowMajorArray(const Matrix4& matrix, std::array<float, 16>& out)
         {
             for (int row = 0; row < 4; ++row)
@@ -33,6 +16,15 @@ namespace UwU_Engine
         }
     }
 
+    Matrix4 BuildCameraViewMatrix(const TransformComponent& transform)
+    {
+        const Vector3 eye = transform.position;
+        const Matrix4 rotation = RotationMatrix(transform.rotation);
+        const Vector3 forward = Normalize(TransformDirection(rotation, Vector3{ 0.0f, 0.0f, 1.0f }));
+        const Vector3 up = Normalize(TransformDirection(rotation, Vector3{ 0.0f, 1.0f, 0.0f }));
+        return glm::lookAtLH(eye, eye + forward, up);
+    }
+
     SceneLighting BuildSceneLighting(World& world, const CameraViewData& camera)
     {
         SceneLighting result;
@@ -41,7 +33,7 @@ namespace UwU_Engine
             const auto& t = camera.transform;
             if (camera.camera.orthographic)
             {
-                const Vector3 towardCamera = -CameraForward(t);
+                const Vector3 towardCamera = -Normalize(TransformDirection(RotationMatrix(t.rotation), Vector3{ 0, 0, 1 }));
                 result.view = { towardCamera.x, towardCamera.y, towardCamera.z, 0 };
             }
             else
@@ -77,13 +69,14 @@ namespace UwU_Engine
         const float aspect = height > 0.0f ? width / height : 1.0f;
 
         world.ForEach<CameraComponent, TransformComponent>(
-            [&view, aspect](EntityId /*entity*/, CameraComponent& camera, TransformComponent& transform)
+            [&world, &view, aspect](EntityId entity, CameraComponent& camera, TransformComponent& local)
             {
                 if (view.enabled || !camera.primary)
                     return;
 
                 view.enabled = true;
-                view.transform = transform;
+                view.transform = BuildWorldTransform(world, entity, local);
+                const auto& transform = view.transform;
                 view.camera = camera;
 
                 const float zoom = (std::max)(camera.zoom, 0.01f);
@@ -109,17 +102,13 @@ namespace UwU_Engine
 
                 const float nearPlane = (std::max)(camera.nearPlane, 0.001f);
                 const float farPlane = (std::max)(camera.farPlane, nearPlane + 1.0f);
-                const Vector3 eye{ transform.x, transform.y, transform.z };
-                const Matrix4 viewMatrix = glm::lookAtLH(
-                    eye,
-                    eye + CameraForward(transform),
-                    CameraUp(transform));
+                view.viewMatrix = BuildCameraViewMatrix(transform);
 
-                const Matrix4 projectionMatrix = camera.orthographic
+                view.projectionMatrix = camera.orthographic
                     ? glm::orthoLH_ZO(-halfWidth, halfWidth, -halfHeight, halfHeight, nearPlane, farPlane)
                     : glm::perspectiveLH_ZO(camera.EffectiveFovY(), aspect, nearPlane, farPlane);
 
-                CopyMatrixToRowMajorArray(glm::transpose(projectionMatrix * viewMatrix), view.viewProjection);
+                CopyMatrixToRowMajorArray(glm::transpose(view.projectionMatrix * view.viewMatrix), view.viewProjection);
             });
 
         return view;

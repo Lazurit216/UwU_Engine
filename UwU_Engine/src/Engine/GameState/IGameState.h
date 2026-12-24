@@ -27,6 +27,7 @@
 
 namespace UwU_Engine
 {
+    class ImGuiLayer;
     //class InputManager;  
     class IGameState;
     class JobSystem;
@@ -56,6 +57,7 @@ namespace UwU_Engine
         IRenderer* renderer = nullptr;
         InputManager* input = nullptr;
         JobSystem* jobs = nullptr;
+        ImGuiLayer* imgui = nullptr;
     };
 
     class UWU_API IGameState

@@ -1,0 +1,6 @@
+#include "Engine/Platforms/Windows/WindowIconResources.h"
+
+UWU_ICON_EXE      ICON "icons/uwu_icon_256.ico"
+UWU_ICON_CAPTION  ICON "icons/uwu_icon_64.ico"
+UWU_ICON_TASKBAR  ICON "icons/uwu_icon_32.ico"
+UWU_ICON_SHORTCUT ICON "icons/uwu_icon_256.ico"

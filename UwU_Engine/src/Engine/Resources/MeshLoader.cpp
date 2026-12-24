@@ -13,12 +13,6 @@ namespace UwU_Engine
 {
     namespace
     {
-        struct Vec3
-        {
-            float x = 0.0f;
-            float y = 0.0f;
-            float z = 0.0f;
-        };
 
         std::string ResolveReferencedPath(const std::string& ownerFilePath, const std::string& referencedPath)
         {
@@ -58,48 +52,102 @@ namespace UwU_Engine
             return modelRelative;
         }
 
-        void NormalizeMeshForCurrentRenderer(MeshData& mesh)
+        // A single object owns its local origin. For a merged model, retain
+        // the coordinate system of the closest ancestor shared by its meshes.
+        const aiNode* FindModelRoot(const aiNode& node)
         {
-            if (mesh.vertices.empty())
-                return;
+            if (node.mNumMeshes != 0)
+                return &node;
 
-            Vec3 minValue{
-                mesh.vertices[0].position[0],
-                mesh.vertices[0].position[1],
-                mesh.vertices[0].position[2]
-            };
-            Vec3 maxValue = minValue;
-
-            for (const Vertex& vertex : mesh.vertices)
+            const aiNode* root = nullptr;
+            for (unsigned i = 0; i < node.mNumChildren; ++i)
             {
-                minValue.x = (std::min)(minValue.x, vertex.position[0]);
-                minValue.y = (std::min)(minValue.y, vertex.position[1]);
-                minValue.z = (std::min)(minValue.z, vertex.position[2]);
-                maxValue.x = (std::max)(maxValue.x, vertex.position[0]);
-                maxValue.y = (std::max)(maxValue.y, vertex.position[1]);
-                maxValue.z = (std::max)(maxValue.z, vertex.position[2]);
+                const auto* child = FindModelRoot(*node.mChildren[i]);
+                if (!child) continue;
+                if (root) return &node;
+                root = child;
+            }
+            return root;
+        }
+
+        void AppendMeshes(const aiScene& scene, const aiNode& node, const aiMatrix4x4& toModel,
+            MeshData& mesh, unsigned& materialIndex)
+        {
+            aiMatrix3x3 normals(toModel);
+            const float determinant = normals.Determinant();
+            if (determinant != 0.0f)
+                normals.Inverse().Transpose();
+
+            for (unsigned part = 0; part < node.mNumMeshes; ++part)
+            {
+                const aiMesh& source = *scene.mMeshes[node.mMeshes[part]];
+                if (!source.HasPositions()) continue;
+                if (materialIndex == UINT_MAX)
+                    materialIndex = source.mMaterialIndex;
+
+                const auto offset = static_cast<uint32_t>(mesh.vertices.size());
+                for (unsigned i = 0; i < source.mNumVertices; ++i)
+                {
+                    const auto p = toModel * source.mVertices[i];
+                    Vertex vertex{};
+                    vertex.position[0] = p.x;
+                    vertex.position[1] = p.y;
+                    vertex.position[2] = p.z;
+                    if (source.HasNormals())
+                    {
+                        auto n = normals * source.mNormals[i];
+                        n.NormalizeSafe();
+                        vertex.normal[0] = n.x;
+                        vertex.normal[1] = n.y;
+                        vertex.normal[2] = n.z;
+                    }
+                    if (source.HasTextureCoords(0))
+                    {
+                        vertex.uv[0] = source.mTextureCoords[0][i].x;
+                        vertex.uv[1] = source.mTextureCoords[0][i].y;
+                    }
+                    vertex.color[0] = vertex.color[1] = vertex.color[2] = 1.0f;
+                    mesh.vertices.push_back(vertex);
+                }
+
+                for (unsigned i = 0; i < source.mNumFaces; ++i)
+                {
+                    const auto& face = source.mFaces[i];
+                    if (face.mNumIndices != 3) continue;
+                    mesh.indices.push_back(offset + face.mIndices[0]);
+                    mesh.indices.push_back(offset + face.mIndices[determinant < 0 ? 2 : 1]);
+                    mesh.indices.push_back(offset + face.mIndices[determinant < 0 ? 1 : 2]);
+                }
             }
 
-            const Vec3 center{
-                (minValue.x + maxValue.x) * 0.5f,
-                (minValue.y + maxValue.y) * 0.5f,
-                (minValue.z + maxValue.z) * 0.5f
-            };
-            const float extentX = maxValue.x - minValue.x;
-            const float extentY = maxValue.y - minValue.y;
-            const float extentZ = maxValue.z - minValue.z;
-            const float largestExtent = (std::max)(extentX, (std::max)(extentY, extentZ));
-
-            if (largestExtent <= 0.0f)
-                return;
-
-            const float scale = 1.0f / largestExtent;
-            for (Vertex& vertex : mesh.vertices)
+            for (unsigned i = 0; i < node.mNumChildren; ++i)
             {
-                vertex.position[0] = (vertex.position[0] - center.x) * scale;
-                vertex.position[1] = (vertex.position[1] - center.y) * scale;
-                vertex.position[2] = (vertex.position[2] - center.z) * scale;
+                const auto& child = *node.mChildren[i];
+                AppendMeshes(scene, child, toModel * child.mTransformation, mesh, materialIndex);
             }
+        }
+
+        void ScaleAboutOrigin(MeshData& mesh)
+        {
+            // Preserve the engine's unit-size convention without moving local (0,0,0).
+            const auto& first = mesh.vertices.front().position;
+            Vector3 lo{ first[0], first[1], first[2] }, hi = lo;
+            for (const auto& vertex : mesh.vertices)
+            {
+                const auto& p = vertex.position;
+                const Vector3 point{ p[0], p[1], p[2] };
+                lo = glm::min(lo, point);
+                hi = glm::max(hi, point);
+            }
+
+            const auto extent = hi - lo;
+            const float largest = (std::max)({ extent.x, extent.y, extent.z });
+            if (largest <= 0.0f) return;
+            const float scale = 1.0f / largest;
+            mesh.boundsCenter = (lo + hi) * (0.5f * scale);
+            for (auto& vertex : mesh.vertices)
+                for (float& coordinate : vertex.position)
+                    coordinate *= scale;
         }
 
         void ApplyAssimpMaterial(
@@ -176,7 +224,7 @@ namespace UwU_Engine
             | aiProcess_ImproveCacheLocality
             | aiProcess_FlipUVs);
 
-        if (!scene || !scene->HasMeshes())
+        if (!scene || !scene->mRootNode || !scene->HasMeshes())
         {
             error = importer.GetErrorString();
             if (error.empty())
@@ -188,58 +236,11 @@ namespace UwU_Engine
         mesh.primitive = PrimitiveType::CustomMesh;
         mesh.sourcePath = path;
 
-        uint32_t vertexOffset = 0;
-        unsigned int selectedMaterialIndex = UINT_MAX;
-
-        for (unsigned int meshIndex = 0; meshIndex < scene->mNumMeshes; ++meshIndex)
-        {
-            const aiMesh* sourceMesh = scene->mMeshes[meshIndex];
-            if (!sourceMesh || !sourceMesh->HasPositions())
-                continue;
-
-            if (selectedMaterialIndex == UINT_MAX)
-                selectedMaterialIndex = sourceMesh->mMaterialIndex;
-
-            mesh.vertices.reserve(mesh.vertices.size() + sourceMesh->mNumVertices);
-            for (unsigned int i = 0; i < sourceMesh->mNumVertices; ++i)
-            {
-                Vertex vertex{};
-                vertex.position[0] = sourceMesh->mVertices[i].x;
-                vertex.position[1] = sourceMesh->mVertices[i].y;
-                vertex.position[2] = sourceMesh->mVertices[i].z;
-
-                if (sourceMesh->HasNormals())
-                {
-                    vertex.normal[0] = sourceMesh->mNormals[i].x;
-                    vertex.normal[1] = sourceMesh->mNormals[i].y;
-                    vertex.normal[2] = sourceMesh->mNormals[i].z;
-                }
-
-                if (sourceMesh->HasTextureCoords(0))
-                {
-                    vertex.uv[0] = sourceMesh->mTextureCoords[0][i].x;
-                    vertex.uv[1] = sourceMesh->mTextureCoords[0][i].y;
-                }
-
-                vertex.color[0] = 1.0f;
-                vertex.color[1] = 1.0f;
-                vertex.color[2] = 1.0f;
-                mesh.vertices.push_back(vertex);
-            }
-
-            for (unsigned int faceIndex = 0; faceIndex < sourceMesh->mNumFaces; ++faceIndex)
-            {
-                const aiFace& face = sourceMesh->mFaces[faceIndex];
-                if (face.mNumIndices != 3)
-                    continue;
-
-                mesh.indices.push_back(vertexOffset + face.mIndices[0]);
-                mesh.indices.push_back(vertexOffset + face.mIndices[1]);
-                mesh.indices.push_back(vertexOffset + face.mIndices[2]);
-            }
-
-            vertexOffset += sourceMesh->mNumVertices;
-        }
+        unsigned selectedMaterialIndex = UINT_MAX;
+        // The entity supplies the object's placement. Bake only descendant
+        // transforms, including repeated instances of the same mesh.
+        if (const auto* root = FindModelRoot(*scene->mRootNode))
+            AppendMeshes(*scene, *root, aiMatrix4x4{}, mesh, selectedMaterialIndex);
 
         if (mesh.vertices.empty() || mesh.indices.empty())
         {
@@ -247,7 +248,7 @@ namespace UwU_Engine
             return false;
         }
 
-        NormalizeMeshForCurrentRenderer(mesh);
+        ScaleAboutOrigin(mesh);
         out.mesh = std::move(mesh);
         ApplyAssimpMaterial(scene, selectedMaterialIndex, path, out);
 

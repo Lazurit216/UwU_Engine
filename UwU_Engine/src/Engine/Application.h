@@ -12,6 +12,8 @@
 #include "GameState/GameStateManager.h"
 #include "WindowManager.h"
 
+#include <filesystem>
+
 namespace UwU_Engine
 {
 	class ImGuiLayer;
@@ -54,6 +56,7 @@ namespace UwU_Engine
 		void RegisterContext(WindowContext&& ctx);
 		WindowContext& GetContext(int idx) { return m_contexts[idx]; }
 		void InitStateManager(std::shared_ptr<IGameState> initialState);
+		void SetEditorThemesDirectory(std::filesystem::path directory) { m_editorThemesDirectory = std::move(directory); }
 
 	private:
 		void BindContextEvents(WindowContext& ctx, int idx);
@@ -81,6 +84,7 @@ namespace UwU_Engine
 		std::vector<WindowContext> m_contexts;
 		float m_fixedAccumulator = 0.f;
 		std::unique_ptr<ImGuiLayer> m_imguiLayer;
+		std::filesystem::path m_editorThemesDirectory;
 		JobSystem m_jobSystem;
 
 	};

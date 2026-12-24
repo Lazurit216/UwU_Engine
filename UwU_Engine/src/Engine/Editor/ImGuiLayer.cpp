@@ -1,5 +1,6 @@
 #include "uwupch.h"
 #include "Engine/Editor/ImGuiLayer.h"
+#include "Engine/Editor/ImGuiThemes.h"
 
 #include "Engine/Renderer/DirectX12/DX12Renderer.h"
 
@@ -17,6 +18,7 @@ namespace UwU_Engine
 
     struct ImGuiLayer::Data
     {
+        ImGuiThemes themes;
         Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> srvHeap;
         UINT descriptorSize = 0;
         uint32_t nextDescriptorIndex = 0;
@@ -78,7 +80,7 @@ namespace UwU_Engine
         Shutdown();
     }
 
-    bool ImGuiLayer::Init(void* windowHandle, DX12Renderer& renderer)
+    bool ImGuiLayer::Init(void* windowHandle, DX12Renderer& renderer, const std::filesystem::path& themesDirectory)
     {
         if (m_ready)
             return true;
@@ -116,6 +118,7 @@ namespace UwU_Engine
         ImGuiIO& io = ImGui::GetIO();
         io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
         io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
+        io.ConfigDragClickToInputText = true;
         // Keep the editor font and supply its missing glyphs for asset names.
         io.Fonts->AddFontDefault();
         wchar_t windowsDirectory[MAX_PATH]{};
@@ -132,7 +135,7 @@ namespace UwU_Engine
             }
         }
 
-        ApplyEditorStyle();
+        m_data->themes.Load(themesDirectory.empty() ? std::filesystem::path("Assets/EditorThemes") : themesDirectory);
 
         if (!ImGui_ImplWin32_Init(windowHandle))
         {
@@ -189,6 +192,7 @@ namespace UwU_Engine
         if (!m_ready)
             return;
 
+        m_data->themes.ApplyPending();
         ImGui_ImplDX12_NewFrame();
         ImGui_ImplWin32_NewFrame();
         ImGui::NewFrame();
@@ -208,36 +212,9 @@ namespace UwU_Engine
         ImGui_ImplDX12_RenderDrawData(ImGui::GetDrawData(), renderer.GetCommandList());
     }
 
-    void ImGuiLayer::ApplyEditorStyle()
+    void ImGuiLayer::DrawThemeMenu()
     {
-        ImGui::StyleColorsDark();
-
-        ImGuiStyle& style = ImGui::GetStyle();
-        style.WindowRounding = 3.0f;
-        style.ChildRounding = 3.0f;
-        style.FrameRounding = 2.0f;
-        style.PopupRounding = 3.0f;
-        style.ScrollbarRounding = 2.0f;
-        style.GrabRounding = 2.0f;
-        style.TabRounding = 2.0f;
-        style.WindowBorderSize = 1.0f;
-        style.FrameBorderSize = 0.0f;
-        style.ItemSpacing = ImVec2(8.0f, 5.0f);
-        style.WindowPadding = ImVec2(8.0f, 8.0f);
-
-        ImVec4* colors = style.Colors;
-        colors[ImGuiCol_WindowBg] = ImVec4(0.12f, 0.12f, 0.13f, 1.00f);
-        colors[ImGuiCol_ChildBg] = ImVec4(0.10f, 0.10f, 0.11f, 1.00f);
-        colors[ImGuiCol_TitleBg] = ImVec4(0.09f, 0.09f, 0.10f, 1.00f);
-        colors[ImGuiCol_TitleBgActive] = ImVec4(0.16f, 0.16f, 0.17f, 1.00f);
-        colors[ImGuiCol_Header] = ImVec4(0.22f, 0.22f, 0.24f, 1.00f);
-        colors[ImGuiCol_HeaderHovered] = ImVec4(0.28f, 0.28f, 0.31f, 1.00f);
-        colors[ImGuiCol_HeaderActive] = ImVec4(0.34f, 0.34f, 0.38f, 1.00f);
-        colors[ImGuiCol_Button] = ImVec4(0.23f, 0.23f, 0.25f, 1.00f);
-        colors[ImGuiCol_ButtonHovered] = ImVec4(0.30f, 0.30f, 0.34f, 1.00f);
-        colors[ImGuiCol_ButtonActive] = ImVec4(0.18f, 0.36f, 0.62f, 1.00f);
-        colors[ImGuiCol_Tab] = ImVec4(0.15f, 0.15f, 0.16f, 1.00f);
-        colors[ImGuiCol_TabHovered] = ImVec4(0.25f, 0.25f, 0.28f, 1.00f);
-        colors[ImGuiCol_TabSelected] = ImVec4(0.20f, 0.20f, 0.23f, 1.00f);
+        if (m_ready)
+            m_data->themes.DrawMenu();
     }
 }

@@ -42,6 +42,8 @@ namespace UwU_Engine
         HWND m_hwnd = nullptr;
         bool m_middleDown = false;
         HINSTANCE m_hInstance = nullptr;
+        HICON m_captionIcon = nullptr;
+        HICON m_taskbarIcon = nullptr;
         std::wstring m_windowClassName; 
     };
 }

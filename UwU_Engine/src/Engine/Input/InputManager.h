@@ -33,6 +33,8 @@ namespace UwU_Engine
         void  BeginFrame();               // call once per frame before PollAll()
         float GetMouseDeltaX() const { return m_mouseX - m_prevMouseX; }
         float GetMouseDeltaY() const { return m_mouseY - m_prevMouseY; }
+        float GetLookDeltaX() const { return m_hasMotion ? m_motionX : GetMouseDeltaX(); }
+        float GetLookDeltaY() const { return m_hasMotion ? m_motionY : GetMouseDeltaY(); }
         float GetMouseWheelDelta() const { return m_mouseWheelDelta; }
 
     private:
@@ -45,6 +47,9 @@ namespace UwU_Engine
         float m_mouseY = 0.f;
 
         float m_prevMouseX = 0.f;
+        float m_motionX = 0.f, m_motionY = 0.f;
+        bool m_hasMotion = false;
+        bool m_resetCursor = true;
         float m_prevMouseY = 0.f;
         float m_mouseWheelDelta = 0.f;
     };
