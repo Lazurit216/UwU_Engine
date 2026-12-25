@@ -1,0 +1,3 @@
+#pragma once
+#define UWU_BUILD_ID "@UWU_BUILD_ID@"
+#define UWU_BUILD_SHA "@UWU_BUILD_SHA@"

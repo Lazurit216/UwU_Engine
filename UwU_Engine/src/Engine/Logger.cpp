@@ -1,6 +1,7 @@
 #include "Logger.h"
 #include "uwupch.h"
 #include "CrashReporter.h"
+#include "BuildInfo.h"
 
 namespace UwU_Engine
 {

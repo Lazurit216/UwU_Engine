@@ -1,5 +1,6 @@
 #include "uwupch.h"
 #include "CrashReporter.h"
+#include "BuildInfo.h"
 #include <DbgHelp.h>
 
 namespace UwU_Engine::CrashReporter

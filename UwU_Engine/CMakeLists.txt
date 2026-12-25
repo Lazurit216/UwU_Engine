@@ -59,8 +59,9 @@ foreach(key UWU_BUILD_ID UWU_BUILD_SHA)
         message(FATAL_ERROR "Invalid ${key}")
     endif()
 endforeach()
+configure_file(src/Engine/BuildInfo.h.in "${CMAKE_CURRENT_BINARY_DIR}/BuildInfo.h" @ONLY)
+target_include_directories(UwU_Engine PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 target_compile_definitions(UwU_Engine PRIVATE
-    UWU_BUILD_ID="${UWU_BUILD_ID}" UWU_BUILD_SHA="${UWU_BUILD_SHA}"
     $<$<BOOL:${UWU_CRASH_DEMO}>:UWU_CRASH_DEMO>)
 target_include_directories(UwU_Engine PRIVATE "${CMAKE_SOURCE_DIR}/ExternalLibs/sol2 v3.3.0/include")
 

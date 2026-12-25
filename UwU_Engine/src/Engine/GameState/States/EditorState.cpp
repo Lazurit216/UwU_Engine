@@ -8,6 +8,7 @@
 #include "Engine/Events/KeyboardEvents.h"
 #include "Engine/Logger.h"
 #include "Engine/CrashReporter.h"
+#include "BuildInfo.h"
 #include "Engine/Profiling.h"
 #include "Engine/Renderer/MeshGeometry.h"
 #include "Engine/Renderer/DirectX12/DX12Renderer.h"

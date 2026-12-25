@@ -27,7 +27,7 @@
 
 В PowerShell 7 из корня с Visual Studio 2026 C++, Windows SDK и CMake 4.2+ выполните команды ниже. Обычная сборка без UWU_CRASH_DEMO не выводит аварийные кнопки.
 
-    cmake -S . -B build/Lab5 -G "Visual Studio 18 2026" -A x64 -DUWU_ENABLE_TRACY=OFF -DUWU_CRASH_DEMO=ON "-DUWU_BUILD_SHA=$(git rev-parse HEAD)"
+    cmake -S . -B build/Lab5 -G "Visual Studio 18 2026" -A x64 -DUWU_ENABLE_TRACY=OFF -DUWU_CRASH_DEMO=ON "-DUWU_BUILD_SHA=$(git rev-parse HEAD)" "-DUWU_BUILD_ID=local-$(git rev-parse --short HEAD)"
     cmake --build build/Lab5 --target ReleaseFiles --config Release --parallel 4
     ./Tools/PackRelease.ps1
     ./Tools/SmokeRelease.ps1 -Zip build/Lab5/Game.zip
