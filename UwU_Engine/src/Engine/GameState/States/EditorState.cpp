@@ -35,6 +35,14 @@ namespace UwU_Engine
     {
         *address = 42;
     }
+
+    __declspec(noinline) void DemoAssertionFailure(bool condition)
+    {
+        // Standard assert is compiled out with NDEBUG. Preserve exception context in Release.
+        constexpr DWORD assertionFailure = 0xC0000420; // STATUS_ASSERTION_FAILURE
+        if (!condition)
+            RaiseException(assertionFailure, EXCEPTION_NONCONTINUABLE, 0, nullptr);
+    }
 #endif
     namespace
     {
@@ -518,6 +526,12 @@ namespace UwU_Engine
                 UWU_ENGINE_INFO("Scene={} action=DemoAccessViolation", m_gameplayState->GetScenePath());
                 int* volatile invalid = nullptr;
                 DemoAccessViolation(invalid);
+            }
+            if (ImGui::Button("Assertion failure"))
+            {
+                UWU_ENGINE_INFO("Scene={} action=DemoAssertionFailure assertion=HasScene()==false",
+                    m_gameplayState->GetScenePath());
+                DemoAssertionFailure(!m_gameplayState->HasScene());
             }
         }
 #endif
