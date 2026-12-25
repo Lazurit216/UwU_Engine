@@ -1,5 +1,6 @@
 #include "Logger.h"
 #include "uwupch.h"
+#include "CrashReporter.h"
 
 namespace UwU_Engine
 {
@@ -149,8 +150,10 @@ namespace UwU_Engine
     // Static Init / Shutdown
     void Logger::Init()
     {
-        s_EngineLogger = new Logger("ENGINE", "Engine.log", Level::Trace);
-        s_ClientLogger = new Logger("CLIENT", "Client.log", Level::Trace);
+        const auto id = CrashReporter::SessionId();
+        s_EngineLogger = new Logger("ENGINE", std::format("Engine-{}.log", id), Level::Trace);
+        s_ClientLogger = new Logger("CLIENT", std::format("Client-{}.log", id), Level::Trace);
+        UWU_ENGINE_INFO("Session {} buildId={} sha={}", id, UWU_BUILD_ID, UWU_BUILD_SHA);
     }
 
     void Logger::Shutdown()

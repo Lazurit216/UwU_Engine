@@ -7,6 +7,7 @@
 #include "Engine/Editor/ImGuiLayer.h"
 #include "Engine/Events/KeyboardEvents.h"
 #include "Engine/Logger.h"
+#include "Engine/CrashReporter.h"
 #include "Engine/Profiling.h"
 #include "Engine/Renderer/MeshGeometry.h"
 #include "Engine/Renderer/DirectX12/DX12Renderer.h"
@@ -22,6 +23,18 @@
 
 namespace UwU_Engine
 {
+#ifdef UWU_CRASH_DEMO
+    // Keep an actual idiv and a stable source line in optimized releases.
+    __declspec(noinline) void DemoDivideByZero(int divisor)
+    {
+        volatile int result = 42 / divisor;
+    }
+
+    __declspec(noinline) void DemoAccessViolation(volatile int* address)
+    {
+        *address = 42;
+    }
+#endif
     namespace
     {
         // Keep reset actions with the caption so the control gets the full row.
@@ -389,7 +402,14 @@ namespace UwU_Engine
 
         StateTransition transition = StateTransition::None();
         if (m_simulationEnabled && !m_gameplayState->IsSceneLoading())
+        {
             transition = m_gameplayState->Update(ctx, dt);
+            if (CrashReporter::SmokeTest() && m_gameplayState->HasScene())
+            {
+                UWU_ENGINE_INFO("SMOKE_PLAY {} {}", UWU_BUILD_ID, m_gameplayState->GetScenePath());
+                return StateTransition::Pop();
+            }
+        }
         else if (m_simulationEnabled)
             m_gameplayState->Audio().Update(dt);
         else if (!m_gameplayState->IsSceneLoading() && !ImGuizmo::IsUsing())
@@ -483,6 +503,23 @@ namespace UwU_Engine
         }
 
         ImGui::MenuItem("Audio", nullptr, &m_showAudio);
+#ifdef UWU_CRASH_DEMO
+        if (sceneReady && m_simulationEnabled)
+        {
+            if (ImGui::Button("Деление на ноль"))
+            {
+                UWU_ENGINE_INFO("Scene={} action=DemoDivideByZero", m_gameplayState->GetScenePath());
+                volatile int zero = 0;
+                DemoDivideByZero(zero);
+            }
+            if (ImGui::Button("Access violation"))
+            {
+                UWU_ENGINE_INFO("Scene={} action=DemoAccessViolation", m_gameplayState->GetScenePath());
+                int* volatile invalid = nullptr;
+                DemoAccessViolation(invalid);
+            }
+        }
+#endif
         if (ctx.imgui)
             ctx.imgui->DrawThemeMenu();
         if (ImGui::BeginMenu("RenderDoc"))

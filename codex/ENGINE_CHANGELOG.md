@@ -307,3 +307,10 @@
 - Изменён UwU_Engine/src/Engine/GameState/States/EditorState.cpp.
 - git diff --check для EditorState.cpp прошёл. Вызовы ImGui::Button проверены по коду.
 - Сборка и визуальная проверка не выполнялись.
+
+## 2026-12-25 13:11 (Europe/Moscow) — Релиз ЛР 5 и автоматический дамп
+
+- Изменения: добавлены отчёты по сеансам с DbgHelp, демонстрационные кнопки в Play, упаковка игры и PDB, smoke-тест и публикация по тегу.
+- Затронуто: CMake, EntryPoint, CrashReporter, Logger, EditorState, Tools/*.ps1 для ЛР 5, .github/workflows/release.yml и codex/LAB5.md.
+- Проверка: Release x64 собран, имена PDB проверены в обоих модулях. Game.zip распакован во временный каталог, smoke-тест local-test подтвердил Play и код 0 без отчёта.
+- Ограничения: на этом этапе удалённая сборка и проверка дампа ещё не выполнены.

@@ -57,4 +57,20 @@ set_target_properties(uwu_lua PROPERTIES FOLDER "ExternalLibs")
 add_subdirectory(UwU_Engine)
 add_subdirectory(Sandbox)
 
+if(MSVC)
+    foreach(target UwU_Engine Sandbox)
+        target_compile_options(${target} PRIVATE $<$<CONFIG:Release>:/Zi>)
+        target_link_options(${target} PRIVATE $<$<CONFIG:Release>:/DEBUG:FULL>
+            $<$<CONFIG:Release>:/OPT:REF> $<$<CONFIG:Release>:/OPT:ICF>
+            "$<$<CONFIG:Release>:/PDBALTPATH:$<TARGET_PDB_FILE_NAME:${target}>>")
+    endforeach()
+    add_custom_target(ReleaseFiles DEPENDS Sandbox
+        COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_BINARY_DIR}/Symbols"
+        COMMAND ${CMAKE_COMMAND} -E copy "$<TARGET_PDB_FILE:Sandbox>"
+            "$<TARGET_PDB_FILE:UwU_Engine>" "${CMAKE_BINARY_DIR}/Symbols"
+        VERBATIM)
+    file(GENERATE OUTPUT "${CMAKE_BINARY_DIR}/build.json"
+        CONTENT "{\"buildId\":\"${UWU_BUILD_ID}\",\"sha\":\"${UWU_BUILD_SHA}\"}\n")
+endif()
+
 set_property(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} PROPERTY VS_STARTUP_PROJECT Sandbox)

@@ -49,7 +49,19 @@ endforeach()
 
 target_include_directories(UwU_Engine PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_compile_definitions(UwU_Engine PRIVATE UWU_BUILD_DLL UWU_PLATFORM_WINDOWS NOMINMAX SOL_ALL_SAFETIES_ON=1)
-target_link_libraries(UwU_Engine PRIVATE shell32 ole32 enkiTS uwu_lua)
+target_link_libraries(UwU_Engine PRIVATE shell32 ole32 dbghelp enkiTS uwu_lua)
+
+option(UWU_CRASH_DEMO "Enable deliberate faults in the Play toolbar" OFF)
+set(UWU_BUILD_ID "local" CACHE STRING "Release build identifier")
+set(UWU_BUILD_SHA "local" CACHE STRING "Release source revision")
+foreach(key UWU_BUILD_ID UWU_BUILD_SHA)
+    if(NOT "${${key}}" MATCHES "^[A-Za-z0-9._-]+$")
+        message(FATAL_ERROR "Invalid ${key}")
+    endif()
+endforeach()
+target_compile_definitions(UwU_Engine PRIVATE
+    UWU_BUILD_ID="${UWU_BUILD_ID}" UWU_BUILD_SHA="${UWU_BUILD_SHA}"
+    $<$<BOOL:${UWU_CRASH_DEMO}>:UWU_CRASH_DEMO>)
 target_include_directories(UwU_Engine PRIVATE "${CMAKE_SOURCE_DIR}/ExternalLibs/sol2 v3.3.0/include")
 
 if(UWU_ENABLE_TRACY)
