@@ -35,6 +35,14 @@ namespace UwU_Engine
     {
         *address = 42;
     }
+
+    __declspec(noinline) void DemoAssertionFailure(bool condition)
+    {
+        // Standard assert is compiled out with NDEBUG. Preserve exception context in Release.
+        constexpr DWORD assertionFailure = 0xC0000420; // STATUS_ASSERTION_FAILURE
+        if (!condition)
+            RaiseException(assertionFailure, EXCEPTION_NONCONTINUABLE, 0, nullptr);
+    }
 #endif
     namespace
     {
@@ -529,9 +537,10 @@ namespace UwU_Engine
         {
             constexpr const char* divide = "Divide by zero";
             constexpr const char* access = "Access violation";
+            constexpr const char* assertion = "Assertion failure";
             const auto& style = ImGui::GetStyle();
             const float width = ImGui::CalcTextSize(divide).x + ImGui::CalcTextSize(access).x
-                + 4 * style.FramePadding.x + style.ItemSpacing.x;
+                + ImGui::CalcTextSize(assertion).x + 6 * style.FramePadding.x + 2 * style.ItemSpacing.x;
             const float right = ImGui::GetWindowWidth() - style.WindowPadding.x;
             const bool compact = right - width < ImGui::GetCursorPosX();
             const float menuWidth = ImGui::CalcTextSize("Crash tests").x + 2 * style.ItemSpacing.x;
@@ -552,6 +561,12 @@ namespace UwU_Engine
                     UWU_ENGINE_INFO("Scene={} action=DemoAccessViolation", m_gameplayState->GetScenePath());
                     int* volatile invalid = nullptr;
                     DemoAccessViolation(invalid);
+                }
+                if (clicked(assertion))
+                {
+                    UWU_ENGINE_INFO("Scene={} action=DemoAssertionFailure assertion=HasScene()==false",
+                        m_gameplayState->GetScenePath());
+                    DemoAssertionFailure(!m_gameplayState->HasScene());
                 }
                 if (compact) ImGui::EndMenu();
             }

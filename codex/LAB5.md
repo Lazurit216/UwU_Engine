@@ -9,7 +9,7 @@
 
 ## Разработчику
 
-В lab5-v3 доступны Divide by zero и Access violation. Для воспроизведения основного сбоя выберите Divide by zero.
+В lab5-v3 доступны Divide by zero и Access violation. В lab5-v4 добавлена Assertion failure. Она вызывает исключение 0xC0000420 в Play. Для сравнения двух релизов используйте Divide by zero.
 
 Сопоставьте buildId из report.json с описанием релиза, проверьте sha по build.json обоих ZIP. Скачайте Game.zip и Symbols.zip именно этого релиза. Распакуйте отдельно в C:\Lab5\A\Game и C:\Lab5\A\Symbols, повторите для B. A — ранняя версия. Возьмите исходники соответствующего SHA в отдельной папке через git worktree add --detach C:\Lab5\src-A <SHA>.
 

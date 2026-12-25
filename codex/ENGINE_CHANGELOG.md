@@ -340,3 +340,8 @@
 - В EditorState.cpp кнопки перенесены вправо, в узком окне доступны через Crash tests. Деление переименовано в Divide by zero.
 - Tools/PackRelease.ps1 отключает startInPlay. Для --smoke-test сохранён автоматический вход в Play. Уточнена инструкция codex/LAB5.md.
 - Release x64 с UWU_CRASH_DEMO собран. В build/Lab5/Game.zip проверены scene_test.json и startInPlay=false. Визуальная проверка и запуск smoke-теста не выполнялись.
+
+## 2026-12-25 16:01 (Europe/Moscow) — Третья кнопка в lab5-v4
+
+- В EditorState.cpp добавлена Assertion failure с кодом 0xC0000420, обновлена ширина панели и инструкция codex/LAB5.md.
+- Сверен diff с lab5-v3. Сохранены ручной запуск Play и расположение кнопок справа. Сборка с точным SHA и проверка архивов выполняются после коммита.
