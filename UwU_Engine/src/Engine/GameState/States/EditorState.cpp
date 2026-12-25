@@ -35,14 +35,6 @@ namespace UwU_Engine
     {
         *address = 42;
     }
-
-    __declspec(noinline) void DemoAssertionFailure(bool condition)
-    {
-        // Standard assert is compiled out with NDEBUG. Preserve exception context in Release.
-        constexpr DWORD assertionFailure = 0xC0000420; // STATUS_ASSERTION_FAILURE
-        if (!condition)
-            RaiseException(assertionFailure, EXCEPTION_NONCONTINUABLE, 0, nullptr);
-    }
 #endif
     namespace
     {
@@ -294,7 +286,7 @@ namespace UwU_Engine
     EditorState::EditorState(std::shared_ptr<GameplayState> gameplayState, std::string scenePath, bool startInPlay)
         : m_gameplayState(std::move(gameplayState))
         , m_assetsRoot(GameplayState::ResolveAssetsRoot(scenePath))
-        , m_startInPlay(startInPlay)
+        , m_startInPlay(startInPlay || CrashReporter::SmokeTest())
     {
     }
 
@@ -512,29 +504,6 @@ namespace UwU_Engine
         }
 
         ImGui::MenuItem("Audio", nullptr, &m_showAudio);
-#ifdef UWU_CRASH_DEMO
-        if (sceneReady && m_simulationEnabled)
-        {
-            if (ImGui::Button("Деление на ноль"))
-            {
-                UWU_ENGINE_INFO("Scene={} action=DemoDivideByZero", m_gameplayState->GetScenePath());
-                volatile int zero = 0;
-                DemoDivideByZero(zero);
-            }
-            if (ImGui::Button("Access violation"))
-            {
-                UWU_ENGINE_INFO("Scene={} action=DemoAccessViolation", m_gameplayState->GetScenePath());
-                int* volatile invalid = nullptr;
-                DemoAccessViolation(invalid);
-            }
-            if (ImGui::Button("Assertion failure"))
-            {
-                UWU_ENGINE_INFO("Scene={} action=DemoAssertionFailure assertion=HasScene()==false",
-                    m_gameplayState->GetScenePath());
-                DemoAssertionFailure(!m_gameplayState->HasScene());
-            }
-        }
-#endif
         if (ctx.imgui)
             ctx.imgui->DrawThemeMenu();
         if (ImGui::BeginMenu("RenderDoc"))
@@ -555,6 +524,39 @@ namespace UwU_Engine
                 ImGui::TextUnformatted(renderer->capture.LastPath().c_str());
             ImGui::EndMenu();
         }
+#ifdef UWU_CRASH_DEMO
+        if (sceneReady && m_simulationEnabled)
+        {
+            constexpr const char* divide = "Divide by zero";
+            constexpr const char* access = "Access violation";
+            const auto& style = ImGui::GetStyle();
+            const float width = ImGui::CalcTextSize(divide).x + ImGui::CalcTextSize(access).x
+                + 4 * style.FramePadding.x + style.ItemSpacing.x;
+            const float right = ImGui::GetWindowWidth() - style.WindowPadding.x;
+            const bool compact = right - width < ImGui::GetCursorPosX();
+            const float menuWidth = ImGui::CalcTextSize("Crash tests").x + 2 * style.ItemSpacing.x;
+            ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX(), right - (compact ? menuWidth : width)));
+            if (!compact || ImGui::BeginMenu("Crash tests"))
+            {
+                const auto clicked = [compact](const char* label) {
+                    return compact ? ImGui::MenuItem(label) : ImGui::Button(label);
+                };
+                if (clicked(divide))
+                {
+                    UWU_ENGINE_INFO("Scene={} action=DemoDivideByZero", m_gameplayState->GetScenePath());
+                    volatile int zero = 0;
+                    DemoDivideByZero(zero);
+                }
+                if (clicked(access))
+                {
+                    UWU_ENGINE_INFO("Scene={} action=DemoAccessViolation", m_gameplayState->GetScenePath());
+                    int* volatile invalid = nullptr;
+                    DemoAccessViolation(invalid);
+                }
+                if (compact) ImGui::EndMenu();
+            }
+        }
+#endif
         ImGui::EndMainMenuBar();
 
         const float height = ImGui::GetFrameHeight() + 2.0f * ImGui::GetStyle().WindowPadding.y;

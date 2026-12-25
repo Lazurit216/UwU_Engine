@@ -28,7 +28,7 @@ foreach ($file in @(
 
 $config = Get-Content "$game/engine_config.json" -Raw | ConvertFrom-Json
 $config.sandbox.scene = 'Assets/Scenes/scene_test.json'
-$config.sandbox.startInPlay = $true
+$config.sandbox.startInPlay = $false
 $config | ConvertTo-Json -Depth 20 | Set-Content "$game/engine_config.json" -Encoding utf8NoBOM
 foreach ($pdb in 'UwU Engine.pdb','UwU_Engine.pdb') {
     Copy-RequiredFile "$Build/Symbols" $symbols $pdb
